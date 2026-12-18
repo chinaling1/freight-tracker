@@ -49,13 +49,17 @@ public final class FlowModePanel {
     private final FlowPanels.Api api;
     private final DefaultListModel<String> modeItems = new DefaultListModel<String>();
     private final JList<String> modeList = new JList<String>(modeItems);
-    private final JPanel nodePanel = new JPanel(new BoxLayout(new JPanel(), BoxLayout.Y_AXIS));
+    /** 节点列表容器：布局必须在构造时绑定到本面板自身（不能把 BoxLayout 绑到临时 new JPanel()）。 */
+    private final JPanel nodePanel = new JPanel();
     private final List<String> modeIds = new ArrayList<String>();
     private int selected = -1;
 
     /** 构造：仅保存回调，不发起任何网络或数据库访问。 */
     public FlowModePanel(FlowPanels.Api api) {
         this.api = api;
+        // BoxLayout 必须绑定到 nodePanel 自身；若绑到临时 JPanel 或使用默认 FlowLayout，
+        // 首次加载节点会抛 AWTError: BoxLayout can't be shared 或把多行节点横向排开。
+        nodePanel.setLayout(new BoxLayout(nodePanel, BoxLayout.Y_AXIS));
     }
 
     /** 构建完整面板：左侧模式列表 + 右侧节点编辑。 */

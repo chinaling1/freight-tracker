@@ -861,11 +861,16 @@ public final class FlowPanels {
         } catch (Exception ex) { error(ex); }
     }
 
-    /** 客户下拉联想：从 flow_customers 读取，显示「名称 [ID]」，也允许直接输入新客户名。 */
+    /**
+     * 客户下拉联想：从 flow_customers 读取，界面只显示客户名称（ID 存入 clientProperty 隐藏映射），
+     * 也允许直接输入新客户名。此前把「名称 [ULID]」直接放进下拉项，输入框宽度不足时只露出
+     * ULID 尾部，看起来像乱码；改为名称与 ID 分离展示。
+     */
     @SuppressWarnings("unchecked")
     private JComboBox<String> customerCombo() {
         JComboBox<String> box = new JComboBox<String>();
         box.setEditable(true);
+        Map<String, String> ids = new LinkedHashMap<String, String>();
         try {
             Map<String, Object> r = api.call("flow_customers", new LinkedHashMap<String, String>());
             Object raw = r.get("customers");
@@ -873,34 +878,48 @@ public final class FlowPanels {
                 for (Object o : (List<Object>) raw) {
                     if (!(o instanceof Map)) continue;
                     Map<String, Object> c = (Map<String, Object>) o;
-                    box.addItem(str(c.get("name")) + " [" + str(c.get("id")) + "]");
+                    String name = str(c.get("name"));
+                    if (name.isEmpty()) continue;
+                    box.addItem(name);
+                    ids.put(name, str(c.get("id")));
                 }
             }
         } catch (Exception ex) { error(ex); }
+        box.putClientProperty("ft.customerIds", ids);
+        box.setSelectedItem("");  // 初始留空，避免默认选中第一项时只显示被截断的编号
         return box;
     }
 
     private static void selectCustomer(JComboBox<String> box, String name, String id) {
-        String suffix = " [" + id + "]";
-        for (int i = 0; i < box.getItemCount(); i++) {
-            if (String.valueOf(box.getItemAt(i)).endsWith(suffix)) { box.setSelectedIndex(i); return; }
-        }
-        if (name != null && !name.isEmpty()) {
-            box.insertItemAt(name + suffix, 0);
-            box.setSelectedIndex(0);
+        if (name == null || name.isEmpty()) return;
+        Object raw = box.getClientProperty("ft.customerIds");
+        if (raw instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Map<String, String> ids = (Map<String, String>) raw;
+            if (!ids.containsKey(name)) {
+                box.addItem(name);
+                ids.put(name, id == null ? "" : id);
+            }
+            box.setSelectedItem(name);
+        } else {
+            box.setSelectedItem(name);
         }
     }
 
     private static String selectedCustomerId(JComboBox<String> box) {
-        String s = box.getSelectedItem() == null ? "" : String.valueOf(box.getSelectedItem());
-        int i = s.lastIndexOf('[');
-        return i >= 0 && s.endsWith("]") ? s.substring(i + 1, s.length() - 1).trim() : "";
+        String name = selectedCustomerName(box);
+        Object raw = box.getClientProperty("ft.customerIds");
+        if (raw instanceof Map && name != null) {
+            Object id = ((Map<?, ?>) raw).get(name);
+            if (id != null) return String.valueOf(id);
+        }
+        return "";
     }
 
     private static String selectedCustomerName(JComboBox<String> box) {
-        String s = box.getSelectedItem() == null ? "" : String.valueOf(box.getSelectedItem());
-        int i = s.lastIndexOf('[');
-        return (i >= 0 ? s.substring(0, i) : s).trim();
+        // 可编辑下拉框以编辑器文本为准：用户直接键入客户名时 getSelectedItem() 可能仍是旧选项
+        Object value = box.isEditable() ? box.getEditor().getItem() : box.getSelectedItem();
+        return value == null ? "" : String.valueOf(value).trim();
     }
 
     private static Date parseDate(Object o) {
