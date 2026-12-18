@@ -1,0 +1,27 @@
+# build outputs
+/dist/
+/build/classes/
+/build/stress-classes/
+/build/test-classes/
+/build/ui-check/
+/build/tools/
+/build/wix/
+/build/release/
+/build/pkg/
+
+# compile artifacts
+*.class
+*.jar.bak
+
+# local runtime / secrets (never commit)
+db.secret
+local.key
+initial-admin.txt
+*.msi
+*.log
+
+# IDE / workspace
+.idea/
+*.iml
+.workbuddy/
+.vscode/

@@ -1,0 +1,343 @@
+package ft.app.ui;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.JComponent;
+import javax.swing.BoxLayout;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+
+/**
+ * 自定义流程模式管理面板。
+ *
+ * <p>职责：让用户自主新增流程模式、编辑模式节点，而不是只能用内置四种模板。
+ * 与 {@link FlowPanels} 解耦：本类只依赖 {@link FlowPanels.Api} 回调，
+ * 不直接访问数据库、不持有宿主的 Session 或窗口引用。</p>
+ *
+ * <p>时间语义：节点的 offset 表示「距任务启动的小时数」，首节点通常为 0。
+ * 本面板所有输入框标签均使用「距启动小时」，避免出现「提前」这类倒推语义。</p>
+ *
+ * <p>典型调用链：
+ * 用户点「流程模板 → 自定义模式」→ 本面板 build() → flow_modes 读列表
+ * → 选中模式 → flow_mode_nodes 读节点 → 新增/编辑 → flow_mode_node_* 写库。</p>
+ */
+public final class FlowModePanel {
+
+    private final FlowPanels.Api api;
+    private final DefaultListModel<String> modeItems = new DefaultListModel<String>();
+    private final JList<String> modeList = new JList<String>(modeItems);
+    private final JPanel nodePanel = new JPanel(new BoxLayout(new JPanel(), BoxLayout.Y_AXIS));
+    private final List<String> modeIds = new ArrayList<String>();
+    private int selected = -1;
+
+    /** 构造：仅保存回调，不发起任何网络或数据库访问。 */
+    public FlowModePanel(FlowPanels.Api api) {
+        this.api = api;
+    }
+
+    /** 构建完整面板：左侧模式列表 + 右侧节点编辑。 */
+    public JPanel build() {
+        JPanel root = new JPanel(new BorderLayout(12, 12));
+        root.setBorder(BorderFactory.createEmptyBorder(14, 14, 14, 14));
+
+        modeList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        modeList.setFont(modeList.getFont().deriveFont(Font.PLAIN, 14f));
+        modeList.addListSelectionListener(new javax.swing.event.ListSelectionListener() {
+            @Override public void valueChanged(javax.swing.event.ListSelectionEvent e) {
+                if (!e.getValueIsAdjusting()) selectMode(modeList.getSelectedIndex());
+            }
+        });
+
+        JPanel left = new JPanel(new BorderLayout(8, 8));
+        left.add(new JLabel("自定义流程模式"), BorderLayout.NORTH);
+        left.add(new JScrollPane(modeList), BorderLayout.CENTER);
+
+        JPanel leftBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JButton add = new JButton("新增模式");
+        add.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) { createMode(); }
+        });
+        JButton del = new JButton("删除模式");
+        del.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) { deleteMode(); }
+        });
+        leftBar.add(add); leftBar.add(del);
+        left.add(leftBar, BorderLayout.SOUTH);
+
+        JPanel rightInner = new JPanel(new BorderLayout(8, 8));
+        rightInner.add(new JLabel("流程节点（距任务启动小时数）"), BorderLayout.NORTH);
+        rightInner.add(new JScrollPane(nodePanel), BorderLayout.CENTER);
+
+        JPanel rightBar = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JButton addNode = new JButton("新增节点");
+        addNode.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) { addNode(); }
+        });
+        JButton refresh = new JButton("刷新");
+        refresh.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) { refreshModes(); }
+        });
+        rightBar.add(addNode); rightBar.add(refresh);
+        rightInner.add(rightBar, BorderLayout.SOUTH);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rightInner);
+        split.setResizeWeight(0.3);
+        root.add(split, BorderLayout.CENTER);
+
+        applyTheme(root);
+        refreshModes();
+        return root;
+    }
+
+    /** 读取模式列表并填充左侧列表。 */
+    @SuppressWarnings("unchecked")
+    private void refreshModes() {
+        try {
+            Map<String, Object> r = api.call("flow_modes", params());
+            Object raw = r.get("modes");
+            modeItems.clear();
+            modeIds.clear();
+            if (raw instanceof List) {
+                for (Object o : (List<Object>) raw) {
+                    if (!(o instanceof Map)) continue;
+                    Map<String, Object> m = (Map<String, Object>) o;
+                    modeIds.add(String.valueOf(m.get("id")));
+                    modeItems.addElement(str(m.get("name")) + "  [" + str(m.get("code")) + "]");
+                }
+            }
+            if (!modeItems.isEmpty()) {
+                modeList.setSelectedIndex(0);
+                selectMode(0);
+            } else {
+                nodePanel.removeAll();
+                nodePanel.revalidate();
+            }
+        } catch (Exception e) {
+            showError(e);
+        }
+    }
+
+    /** 选中一个模式后加载其节点。 */
+    private void selectMode(int index) {
+        if (index < 0 || index >= modeIds.size()) return;
+        selected = index;
+        loadNodes();
+    }
+
+    /** 读取当前选中模式的节点并渲染为可编辑行。 */
+    @SuppressWarnings("unchecked")
+    private void loadNodes() {
+        if (selected < 0) return;
+        try {
+            Map<String, String> p = params();
+            p.put("mode_id", modeIds.get(selected));
+            Map<String, Object> r = api.call("flow_mode_nodes", p);
+            Object raw = r.get("nodes");
+            nodePanel.removeAll();
+            if (raw instanceof List) {
+                int i = 1;
+                for (Object o : (List<Object>) raw) {
+                    if (!(o instanceof Map)) continue;
+                    Map<String, Object> n = (Map<String, Object>) o;
+                    nodePanel.add(nodeRow(i++, (Map<String, Object>) n));
+                }
+            }
+            nodePanel.revalidate();
+            nodePanel.repaint();
+        } catch (Exception e) {
+            showError(e);
+        }
+    }
+
+    /** 单个节点的可编辑行：名称 + 距启动小时 + 删除。 */
+    private JPanel nodeRow(final int no, Map<String, Object> node) {
+        final String nodeId = str(node.get("id"));
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        row.add(new JLabel(String.format("%2d.", no)));
+        final JTextField name = new JTextField(str(node.get("name")), 20);
+        final JTextField hours = new JTextField(String.valueOf(node.get("offset_from_start_hours")), 6);
+        row.add(name);
+        row.add(new JLabel("距启动(小时)"));
+        row.add(hours);
+        JButton save = new JButton("保存");
+        save.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) {
+                try {
+                    Map<String, String> p = params();
+                    p.put("id", nodeId);
+                    p.put("name", name.getText().trim());
+                    p.put("offset_hours", hours.getText().trim());
+                    api.call("flow_mode_node_update", p);
+                    loadNodes();
+                } catch (Exception ex) { showError(ex); }
+            }
+        });
+        JButton del = new JButton("删除");
+        del.addActionListener(new ActionListener() {
+            @Override public void actionPerformed(ActionEvent e) {
+                int ok = JOptionPane.showConfirmDialog(row, "确认删除该节点？", "删除节点", JOptionPane.YES_NO_OPTION);
+                if (ok != JOptionPane.YES_OPTION) return;
+                try {
+                    Map<String, String> p = params();
+                    p.put("id", nodeId);
+                    api.call("flow_mode_node_delete", p);
+                    loadNodes();
+                } catch (Exception ex) { showError(ex); }
+            }
+        });
+        row.add(save); row.add(del);
+        return row;
+    }
+
+    /** 弹出新增模式对话框。 */
+    private void createMode() {
+        JTextField code = new JTextField(16);
+        JTextField name = new JTextField(20);
+        JComboBox<String> biz = new JComboBox<String>(new String[]{ "普通柜", "危险品柜", "国内海运", "国外海运" });
+        JTextField desc = new JTextField(24);
+        JPanel form = new JPanel();
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.add(labeled("模式编码", code));
+        form.add(Box.createVerticalStrut(6));
+        form.add(labeled("模式名称", name));
+        form.add(Box.createVerticalStrut(6));
+        form.add(labeled("业务类型", biz));
+        form.add(Box.createVerticalStrut(6));
+        form.add(labeled("说明", desc));
+        int ok = JOptionPane.showConfirmDialog(null, form, "新增自定义流程模式", JOptionPane.OK_CANCEL_OPTION);
+        if (ok != JOptionPane.OK_OPTION) return;
+        if (code.getText().trim().isEmpty() || name.getText().trim().isEmpty()) {
+            JOptionPane.showMessageDialog(null, "模式编码和名称不能为空");
+            return;
+        }
+        try {
+            Map<String, String> p = params();
+            p.put("code", code.getText().trim());
+            p.put("name", name.getText().trim());
+            p.put("biz_type", str(biz.getSelectedItem()));
+            p.put("scope", "global");
+            p.put("status", "draft");
+            p.put("description", desc.getText().trim());
+            api.call("flow_mode_create", p);
+            refreshModes();
+        } catch (Exception e) { showError(e); }
+    }
+
+    /** 删除当前模式（二次确认）。 */
+    private void deleteMode() {
+        if (selected < 0) {
+            JOptionPane.showMessageDialog(null, "请先选择一个模式");
+            return;
+        }
+        int ok = JOptionPane.showConfirmDialog(null, "确认删除选中的流程模式？", "删除模式", JOptionPane.YES_NO_OPTION);
+        if (ok != JOptionPane.YES_OPTION) return;
+        try {
+            Map<String, String> p = params();
+            p.put("id", modeIds.get(selected));
+            api.call("flow_mode_delete", p);
+            selected = -1;
+            refreshModes();
+        } catch (Exception e) { showError(e); }
+    }
+
+    /** 给当前模式新增节点。 */
+    private void addNode() {
+        if (selected < 0) {
+            JOptionPane.showMessageDialog(null, "请先选择或新建一个流程模式");
+            return;
+        }
+        JTextField name = new JTextField(20);
+        JTextField hours = new JTextField("0", 6);
+        JTextField duration = new JTextField("30", 6);
+        JPanel form = new JPanel();
+        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
+        form.add(labeled("节点名称", name));
+        form.add(Box.createVerticalStrut(6));
+        form.add(labeled("距启动小时", hours));
+        form.add(Box.createVerticalStrut(6));
+        form.add(labeled("预计耗时(分钟)", duration));
+        int ok = JOptionPane.showConfirmDialog(null, form, "新增流程节点", JOptionPane.OK_CANCEL_OPTION);
+        if (ok != JOptionPane.OK_OPTION) return;
+        if (name.getText().trim().isEmpty()) {
+            JOptionPane.showMessageDialog(null, "节点名称不能为空");
+            return;
+        }
+        try {
+            Map<String, String> p = params();
+            p.put("mode_id", modeIds.get(selected));
+            p.put("node_key", "n" + System.currentTimeMillis());
+            p.put("name", name.getText().trim());
+            p.put("offset_hours", hours.getText().trim());
+            p.put("duration_minutes", duration.getText().trim());
+            p.put("reminder", "1");
+            api.call("flow_mode_node_add", p);
+            loadNodes();
+        } catch (Exception e) { showError(e); }
+    }
+
+    /* ---------------- 辅助 ---------------- */
+
+    private JPanel labeled(String label, JComponent field) {
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        p.add(new JLabel(label + "："));
+        p.add(field);
+        return p;
+    }
+
+    private Map<String, String> params() {
+        return new LinkedHashMap<String, String>();
+    }
+
+    private static String str(Object o) { return o == null ? "" : String.valueOf(o); }
+
+    private void showError(Exception e) {
+        JOptionPane.showMessageDialog(null, "操作失败：" + e.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** 主题跟随：本面板建好后由宿主递归着色，这里只处理自建组件的个性色。 */
+    public void applyTheme(Component c) {
+        if (c == null) return;
+        if (c instanceof JPanel) ((JPanel) c).setBackground(api.panel());
+        if (c instanceof JLabel) ((JLabel) c).setForeground(api.text());
+        if (c instanceof JButton) {
+            ((JButton) c).setBackground(api.alternate());
+            ((JButton) c).setForeground(api.text());
+            ((JButton) c).setOpaque(true);
+        }
+        if (c instanceof JTextField) {
+            ((JTextField) c).setBackground(api.panel());
+            ((JTextField) c).setForeground(api.text());
+            ((JTextField) c).setCaretColor(api.text());
+        }
+        if (c instanceof JList) {
+            ((JList<?>) c).setBackground(api.panel());
+            ((JList<?>) c).setForeground(api.text());
+        }
+        if (c instanceof java.awt.Container) {
+            for (Component child : ((java.awt.Container) c).getComponents()) applyTheme(child);
+        }
+    }
+}
