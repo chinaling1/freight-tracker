@@ -123,8 +123,10 @@ public final class DesktopApp {
     /** 两套配色均保证正文与背景有足够对比度；规则：浅底深字、深底浅字。
      *  对齐企业工作台参考：主区浅灰底 #f1f5f9、卡片纯白、圆角与轻阴影。 */
     private enum Theme {
+        // 浅色主题的 buttonText 必须是深色：它会被写入 UIManager 的 Button.foreground，
+        // 供 JOptionPane / 标准对话框等默认按钮使用；若误用白色，会出现「浅底白字」按钮文字不可见。
         LIGHT(new Color(255, 255, 255), new Color(248, 250, 252), new Color(255, 255, 255),
-                INK, LINE, new Color(219, 234, 254), BRAND_NAVY, Color.WHITE,
+                INK, LINE, new Color(219, 234, 254), BRAND_NAVY, INK,
                 CANVAS, Color.WHITE, INK, MUTED_FG, GREEN_600, AMBER_600, RED_600),
         DARK(new Color(30, 41, 59), new Color(21, 31, 48), new Color(15, 23, 42),
                 new Color(241, 245, 249), new Color(51, 65, 85), new Color(37, 66, 110),
@@ -1669,6 +1671,7 @@ public final class DesktopApp {
     public static void main(String[] args) throws Exception {
         Config.init();
         UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+        UiDefaults.install();
         installFonts();
         new DesktopApp().show();
     }

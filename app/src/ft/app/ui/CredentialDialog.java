@@ -84,6 +84,7 @@ public final class CredentialDialog {
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
         } catch (Throwable ignore) { }
+        UiDefaults.install();
 
         final JDialog dialog = new JDialog((java.awt.Frame) null, Config.APP_NAME, true);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);

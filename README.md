@@ -39,12 +39,12 @@ dist\FreightTracker\FreightTracker.exe
 ### 2) 构建
 
 ```bash
-bash build/package.sh 1.2.1
+bash build/package.sh 1.2.2
 ```
 
 产物：
 - `dist/FreightTracker/` — 免安装的 app-image（便携版）
-- `dist/FreightTracker-1.2.1.msi` — 每用户安装包（双击安装，无需管理员权限）
+- `dist/FreightTracker-1.2.2.msi` — 每用户安装包（双击安装，无需管理员权限）
 
 > 构建需要 JDK 25。生成 MSI 还需要 WiX Toolset 3.x（`candle.exe` / `light.exe` 在 PATH 中）。
 
