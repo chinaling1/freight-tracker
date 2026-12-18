@@ -28,7 +28,7 @@ import java.util.TreeSet;
 public final class Config {
 
     public static final String APP_NAME = "FreightTracker";
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.2.1";
 
     /** 配置文件与密钥文件名集中定义，避免在多处重复字面量。 */
     private static final String PROPERTIES_FILE = "app.properties";

@@ -39,12 +39,12 @@ dist\FreightTracker\FreightTracker.exe
 ### 2) 构建
 
 ```bash
-bash build/package.sh 1.2.0
+bash build/package.sh 1.2.1
 ```
 
 产物：
 - `dist/FreightTracker/` — 免安装的 app-image（便携版）
-- `dist/FreightTracker-1.2.0.msi` — 每用户安装包（双击安装，无需管理员权限）
+- `dist/FreightTracker-1.2.1.msi` — 每用户安装包（双击安装，无需管理员权限）
 
 > 构建需要 JDK 25。生成 MSI 还需要 WiX Toolset 3.x（`candle.exe` / `light.exe` 在 PATH 中）。
 
@@ -56,16 +56,17 @@ bash build/package.sh 1.2.0
 ### 4) 命令行工具（可选）
 
 ```bash
-java -cp "build/classes;app/lib/*" ft.app.Cli status          # 版本、本地库状态
-java -cp "build/classes;app/lib/*" ft.app.Cli config          # 查看配置（敏感项打码）
-java -cp "build/classes;app/lib/*" ft.app.Cli backup D:/bak   # 本地数据库备份
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "build/classes;app/lib/*" ft.app.Cli status          # 版本、本地库状态
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "build/classes;app/lib/*" ft.app.Cli config          # 查看配置（敏感项打码）
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -cp "build/classes;app/lib/*" ft.app.Cli backup D:/bak   # 本地数据库备份
 ```
 
 ### 5) 验证
 
 ```bash
 bash build/smoke.sh         # 冒烟测试（HTTP 端到端）
-bash build/verify-flow.sh   # 流程模块验证
+bash build/verify-flow.sh   # 流程模块验证（自动补建验证任务）
+bash build/cli-test.sh      # 命令行工具验证（status/config/import-key/backup）
 bash build/stress.sh        # 本机压力测试（只访问 127.0.0.1 的 LocalDB / Tomcat）
 ```
 
@@ -99,6 +100,7 @@ freight-tracker/
 │  ├─ package.sh      打包脚本（javac → jar → jlink → jpackage）
 │  ├─ smoke.sh        冒烟测试
 │  ├─ verify-flow.sh  流程模块验证
+│  ├─ cli-test.sh     CLI 自动化验证
 │  └─ stress.sh       本机压力测试（只压 LocalDB / 本机 Tomcat）
 ├─ tests/             本地测试与开发工具（Java）
 └─ README.md

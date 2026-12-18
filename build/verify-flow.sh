@@ -3,7 +3,9 @@
 # 用法：先确保 8765 服务运行，然后 bash build/verify-flow.sh
 set -o pipefail
 BASE="${BASE:-http://127.0.0.1:8765}"
-FT_HOME="${APPDATA:-$HOME}/FreightTracker"
+FT_HOME="${FT_HOME:-${APPDATA:-$HOME}/FreightTracker}"
+FT_INSTANCE="${FT_INSTANCE:-MSSQLLocalDB}"
+FT_DB="${FT_DB:-FreightTracker}"
 C="$(mktemp 2>/dev/null || echo /tmp/ft-flow.verify.cookie)"
 PW="$(awk -F: '/^[[:space:]]*口令/{gsub(/^[[:space:]]+|[[:space:]]\r+$/,"",$2); print $2; exit}' "$FT_HOME/initial-admin.txt")"
 
@@ -47,6 +49,16 @@ IID=$(post flow_tasks | python -c "import sys,json
 try:
  d=json.load(sys.stdin); t=d.get('tasks',[]); print(t[0].get('id','') if t else '')
 except: print('')" 2>/dev/null)
+if [ -z "$IID" ]; then
+  # 全新数据库没有任务：自动创建一个验证任务，保证节点相关断言在干净环境也能完整执行
+  echo "  INFO 暂无任务，自动创建验证任务"
+  post flow_task_create customer_name=流程验证客户 container="VERIFY$(date +%H%M%S)" \
+    biz=普通柜 cutoff="2026-12-31 17:00:00" start_date="2026-12-19" remark=verify-flow >/dev/null
+  IID=$(post flow_tasks | python -c "import sys,json
+try:
+ d=json.load(sys.stdin); t=d.get('tasks',[]); print(t[0].get('id','') if t else '')
+except: print('')" 2>/dev/null)
+fi
 NID=""
 if [ -n "$IID" ]; then
   NID=$(post flow_task_nodes id=$IID | python -c "import sys,json
@@ -56,10 +68,10 @@ except: print('')" 2>/dev/null)
 fi
 if [ -n "$NID" ]; then
   # 稍后提醒有 max_snooze_count=3 的业务上限；脚本可重复运行，先重置选中节点计数避免累积误判
-  sqlcmd -S "(localdb)\MSSQLLocalDB" -d FreightTracker -E -b -W -Q \
+  sqlcmd -S "(localdb)\$FT_INSTANCE" -d "$FT_DB" -E -b -W -Q \
     "SET QUOTED_IDENTIFIER ON; SET NOCOUNT ON; UPDATE core.instance_nodes SET snooze_count=0, snooze_until=NULL WHERE id='$NID';" >/dev/null 2>&1
   # 兼容节点已被 snooze 到上限的情况：重置全部未删除节点的计数
-  sqlcmd -S "(localdb)\MSSQLLocalDB" -d FreightTracker -E -b -W -Q \
+  sqlcmd -S "(localdb)\$FT_INSTANCE" -d "$FT_DB" -E -b -W -Q \
     "SET QUOTED_IDENTIFIER ON; SET NOCOUNT ON; UPDATE core.instance_nodes SET snooze_count=0, snooze_until=NULL WHERE deleted_at IS NULL AND snooze_count>=3;" >/dev/null 2>&1
   check "稍后提醒" "$(post flow_snooze node_id=$NID minutes=30)" '"ok":true'
   check "节点改期" "$(post flow_node_plan node_id=$NID planned_at='2026-12-20 10:00:00')" '"ok":true'

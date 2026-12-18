@@ -25,3 +25,5 @@ initial-admin.txt
 *.iml
 .workbuddy/
 .vscode/
+build/manifest.txt
+build/smoke-cookies.txt

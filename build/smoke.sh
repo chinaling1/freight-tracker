@@ -20,7 +20,8 @@ BASE="${BASE:-http://127.0.0.1:8765}"
 JAR_DIR="$PWD/dist/FreightTracker"
 EXE="$JAR_DIR/FreightTracker.exe"
 COOKIE="build/smoke-cookies.txt"
-LOG="${APPDATA:-$HOME}/FreightTracker/logs/app.log"
+FT_HOME="${FT_HOME:-${APPDATA:-$HOME}/FreightTracker}"
+LOG="$FT_HOME/logs/app.log"
 
 START=0
 PASSWORD=""
@@ -73,7 +74,7 @@ done
 [ "$READY" = "1" ] || { echo "服务未就绪，日志尾部："; tail -30 "$LOG" 2>/dev/null; exit 1; }
 
 if [ -z "$PASSWORD" ]; then
-  CRED="${APPDATA:-$HOME}/FreightTracker/initial-admin.txt"
+  CRED="$FT_HOME/initial-admin.txt"
   if [ -f "$CRED" ]; then
     # 注意：不能写成 `tr -d '\r\n' < "$CRED" | awk '{print $NF}'`。
     # 去掉换行会把多行并成一行，最后一个字段变成「生成时间: 2026-12-07 23:25:52」

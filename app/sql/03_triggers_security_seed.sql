@@ -3,7 +3,7 @@
  * --------------------------------------------------------------------------
  * 目标数据库 : Microsoft SQL Server 2012 (11.x)
  * 依赖       : 01_schema.sql、02_views_procs.sql 已执行
- * 执行方式   : sqlcmd -S <server> -d FreightTracker -U <user> -P <pwd> -i 03_triggers_security_seed.sql
+ * 执行方式   : sqlcmd -S <server> -d <库名> -U <user> -P <pwd> -i 03_triggers_security_seed.sql
  *
  * 脚本内容：
  *   §1 审计触发器（updated_at 自动维护）
@@ -15,8 +15,6 @@
  *   §7 透明数据加密（TDE）可选脚本
  * ========================================================================== */
 
-USE FreightTracker;
-GO
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO

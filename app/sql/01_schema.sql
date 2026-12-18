@@ -1,19 +1,14 @@
-
-
-IF DB_ID(N'FreightTracker') IS NULL
-BEGIN
-    CREATE DATABASE FreightTracker
-        COLLATE Chinese_PRC_CI_AS;
-END
-GO
-
-          -- 完整恢复模式，支持日志备份与时点恢复
-  -- RCSI：读不阻塞写，写不阻塞读
-   -- 页校验，防静默损坏
-GO
-
-USE FreightTracker;
-GO
+/* ==========================================================================
+ * 货运流程清单追踪提醒系统 · 基础结构（架构 / 序列 / 表 / 索引）
+ * --------------------------------------------------------------------------
+ * 目标数据库 : Microsoft SQL Server 2012 (11.x) 及以上 / LocalDB
+ * 执行方式   : 由 Migrator 通过 sqlcmd -d <db.name> -f 65001 执行。
+ * 前置条件   : Db.ensureReady() 已创建目标数据库并完成应用登录映射。
+ *
+ * ★ 脚本内禁止写死 USE <库名> 或 CREATE DATABASE：
+ *   数据库名由 app.properties 的 db.name 决定（缺省 FreightTracker），
+ *   写死库名会导致自定义 db.name 时结构被建到别的库，甚至误伤同名库。
+ * ========================================================================== */
 
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;

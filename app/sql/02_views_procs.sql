@@ -3,7 +3,7 @@
  * --------------------------------------------------------------------------
  * 目标数据库 : Microsoft SQL Server 2012 (11.x)
  * 依赖       : 01_schema.sql 已执行
- * 执行方式   : sqlcmd -S <server> -d FreightTracker -U <user> -P <pwd> -i 02_views_procs.sql
+ * 执行方式   : sqlcmd -S <server> -d <库名> -U <user> -P <pwd> -i 02_views_procs.sql
  *
  * ★ SQL Server 2012 语法约束（脚本已全部规避）：
  *   - 无 DROP ... IF EXISTS（2016+）      → 用 IF OBJECT_ID(...) IS NOT NULL DROP
@@ -16,8 +16,6 @@
  *   - THROW 支持（2012+）                 → 可用
  * ========================================================================== */
 
-USE FreightTracker;
-GO
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 GO
