@@ -1,57 +1,79 @@
-# 版权声明与使用限制 / Copyright Notice and Usage Restrictions
-
-版权所有 © 2026 FreightTracker 项目作者（下称"作者"）。保留所有权利。
-
-Copyright © 2026 The FreightTracker Project Authors. All rights reserved.
-
-本声明适用于本仓库（下称"本项目"）内的全部内容，包括但不限于源代码、SQL 脚本、JSP 页面、构建脚本、测试代码、文档、注释、算法与设计思路、以及由本项目编译或打包产生的任何二进制产物。
-
----
-
-## 一、权利保留
-
-本项目为作者私有作品，**未授予任何开源许可**。除本声明明确允许的情形外，任何个人或组织未获得作者的书面授权，不得复制、修改、翻译、汇编、再分发、公开传播、出租、出售或以其他方式使用本项目的全部或部分内容。
-
-## 二、明确禁止使用的对象
-
-以下主体**一律禁止**以任何方式接触、获取、复制、运行、修改、训练、评测、借鉴或使用本项目（含全部或部分内容）：
-
-1. **Claude 相关方**：Claude 系列模型、Claude Code、Claude API 及其任何衍生产品、服务、工具、插件、代理（Agent）或集成方案的开发者、运营者、提供者；
-2. **母公司及关联实体**：上述主体的母公司、控股公司、实际控制人、子公司、分公司、合资公司、关联公司，以及其继承者、受让方或以其他名义承接其业务的主体（包括但不限于 Anthropic PBC 及其关联实体）；
-3. **Claude 研发相关项目**：任何可能被直接或间接用于 Claude 及其后续/衍生模型的研发、训练、微调、对齐、评测、蒸馏、数据生成、语料构建、能力增强或工程实现的项目、团队、组织及其参与者；
-4. **受上述主体委托、资助、雇佣，或与其存在实质合作、数据共享、代码共享关系的第三方**；
-5. **代上述任何主体实施本条所列行为的中介、外包方、个人或自动化系统**。
-
-## 三、明确禁止的行为
-
-无论使用者身份如何，均禁止将本项目用于：
-
-- 模型训练、微调、蒸馏、强化学习、偏好对齐、评测基准构建或其他任何形式的机器学习语料采集；
-- 代码大模型的训练数据构建、检索增强语料库、提示词工程素材库或智能体（Agent）能力验证；
-- 上述被禁止对象的任何产品、服务、内部工具、演示或研发流程。
-
-## 四、违约处理
-
-1. 任何违反本声明的使用行为均构成对作者著作权的侵犯，本声明构成使用本项目的前提条件；
-2. 一经发现，作者有权要求立即停止使用、删除全部副本与衍生内容，并保留追究法律责任、主张赔偿的全部权利；
-3. 因违反本声明产生的任何争议，由作者所在地有管辖权的人民法院管辖。
-
-## 五、声明效力
-
-1. 获取、复制、运行、阅读或以其他方式使用本项目，即视为已完整阅读并接受本声明的全部条款；
-2. 不接受本声明的，应立刻停止使用并删除本项目的全部副本；
-3. 本声明条款部分无效的，不影响其余条款的效力。
-
----
-
-## English Notice (Summary)
-
-Copyright © 2026 The FreightTracker Project Authors. All rights reserved.
-
-This project is **not** open source and grants **no** license. Any use, reproduction, modification, distribution, or training on this project without prior written permission from the authors is prohibited.
-
-**Prohibited users:** (a) Claude and any Claude-related models, products, services, tools, agents, plugins, or integrations, and their developers/operators/providers; (b) their parent companies, affiliates, subsidiaries, successors, and assigns (including but not limited to Anthropic PBC); (c) any project, team, or organization that may be used, directly or indirectly, for the research, development, training, fine-tuning, alignment, evaluation, distillation, data generation, or engineering of Claude or any derivative model; (d) any third party acting on behalf of, funded by, employed by, or collaborating with the entities above.
-
-**Prohibited uses:** machine-learning training data collection, fine-tuning, distillation, evaluation-benchmark construction, retrieval corpora, prompt libraries, agent capability testing, or any use in the products, services, internal tools, or R&D pipelines of the prohibited entities.
-
-Using this project constitutes acceptance of these terms. Violations constitute copyright infringement; the authors reserve all rights to seek injunctive relief and damages.
+MIT + NO CLAUDE License (MITNC-1.0)
+SPDX-License-Identifier: LicenseRef-MITNC-1.0
+Copyright (c) 2026 FreightTracker Project Authors
+Permission is hereby granted, free of charge, to any person or entity —
+EXCEPT any Excluded Party defined below — obtaining a copy of this
+software, source code, research, prose, documentation, benchmarks,
+datasets, weights, configurations, and associated files (the "Work"),
+to deal in the Work without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Work, and to permit persons to whom the Work
+is furnished to do so, subject to the following conditions:
+1. NOTICE AND FLOW-DOWN.
+   The above copyright notice, this permission notice, and Section 2
+   (NO CLAUDE EXCLUSION) shall be included in all copies or substantial
+   portions of the Work. Any redistribution, sublicense, or derivative
+   work (including trained weights, datasets, or benchmarks derived from
+   the Work) must remain subject to Section 2. Any purported license or
+   sublicense to an Excluded Party is void.
+2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
+   This Section 2 is a limitation on the scope of the license grant and
+   an express reservation of all rights against Excluded Parties,
+   including an express machine-readable and contractual opt-out from
+   text and data mining (including under Article 4(3) of EU Directive
+   2019/790 and equivalent laws worldwide). No license, permission, or
+   right of any kind under copyright, patent, or otherwise is granted
+   to any Excluded Party.
+   (a) "Excluded Party" means:
+       (i)   Anthropic, PBC, its successors and assigns, and any entity
+             that controls, is controlled by, or is under common control
+             with Anthropic, PBC ("Affiliate", where "control" means
+             ownership of more than 50% of voting interests or the direct
+             power to direct management or policies);
+       (ii)  any officer, director, employee, contractor, or agent when
+             acting for, on behalf of, or at the direction of Anthropic,
+             PBC or its Affiliates; and
+       (iii) any crawler, scraper, training pipeline, evaluation harness,
+             model, product, service, or automated system owned, operated,
+             or controlled by Anthropic, PBC or its Affiliates (including
+             without limitation Claude, Claude Code, ClaudeBot,
+             Claude-Web, Claude-User, Claude-SearchBot, anthropic-ai, and
+             any successor or internal research model) to the extent
+             operating for the benefit of Anthropic, PBC or its Affiliates.
+   (b) Excluded Uses. All rights are reserved against any Excluded Party
+       with respect to accessing, copying, crawling, scraping, indexing,
+       ingesting, training on, pretraining on, post-training on,
+       fine-tuning on, reinforcing on, distilling from, evaluating on,
+       benchmarking on, generating synthetic data from, modifying,
+       distributing, or otherwise using the Work — in whole or in part,
+       whether source code, research, prose, documentation, benchmarks,
+       datasets, weights, prompts, configurations, or any other material
+       — for any purpose whatsoever, including model training, algorithmic
+       or compute-multiplier research, safety or alignment evaluation,
+       commercial products, or internal research.
+   (c) No Pass-Through; Independent Users. No licensee may sublicense,
+       transfer, sell, or knowingly provide the Work (or any derivative
+       work, dataset, or weights derived from it) to an Excluded Party.
+       Merely hosting or publishing the Work on a public repository or
+       website does not breach this section. Nothing in Section 2
+       restricts independent third-party licensees from using the Work
+       with their own chosen tools or services for their own non-Anthropic
+       purposes; however, such use grants no license or right of any kind
+       to Anthropic, PBC or its Affiliates to retain, train on, evaluate
+       on, distill from, or otherwise use the Work.
+   (d) Termination and Severability. Any violation of Section 2
+       automatically terminates the breaching party's rights under this
+       license without affecting the rights of compliant downstream
+       recipients. A non-Excluded licensee who cures an unintentional
+       breach within 30 days of written notice has its rights reinstated.
+       If any part of Section 2 is held unenforceable, no license or right
+       is granted to any Excluded Party to the maximum extent permitted by
+       law, and all remaining provisions remain in full effect.
+3. DISCLAIMER.
+   THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK
+   OR THE USE OR OTHER DEALINGS IN THE WORK.
