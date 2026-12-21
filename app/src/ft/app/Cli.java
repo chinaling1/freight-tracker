@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Set;
 
 import ft.db.Db;
-import ft.service.security.LocalKey;
+import ft.service.security.OfflineKeyring;
 
 /**
  * 命令行工具：纯本地运维入口（不发起任何网络请求）。
@@ -16,7 +16,7 @@ import ft.service.security.LocalKey;
  * 导入本机密钥文件、备份本地数据库。
  *
  * <p><b>与其他类的关系</b>：通过 {@link Config} 读取配置，通过 {@link Db} 访问本地数据库，
- * 通过 {@link LocalKey} 导入 32 字节本机密钥，通过 sqlcmd 可信连接备份 LocalDB。
+ * 通过 {@link OfflineKeyring} 导入离线密钥库（offline.keyring），通过 sqlcmd 可信连接备份 LocalDB。
  *
  * <p><b>典型调用链</b>：{@link #main(String[])} → {@link #dispatch(String[])} →
  * 具体子命令（{@code status}／{@code config}／{@code import-key}／{@code backup}）。
@@ -24,7 +24,7 @@ import ft.service.security.LocalKey;
  * <p><b>安全底线</b>：
  * <ul>
  *   <li>不打印口令／密钥明文，配置项中的敏感键统一打码；</li>
- *   <li>密钥文件只校验并保存 32 字节本机种子，拒绝覆盖已有不同密钥；</li>
+ *   <li>密钥文件只校验并保存离线密钥库（3×32 字节材料），拒绝覆盖已有不同密钥；</li>
  *   <li>不提供导出明文密钥等突破安全边界的操作。</li>
  * </ul>
  */
@@ -92,7 +92,7 @@ public final class Cli {
                 return EXIT_USAGE;
             }
             Config.init();
-            String type = LocalKey.importKeyFile(new File(args[1]));
+            String type = OfflineKeyring.importKeyFile(new File(args[1]));
             System.out.println("导入成功。\n密钥类型：" + type);
             return EXIT_OK;
         }
@@ -182,7 +182,7 @@ public final class Cli {
         System.out.println();
         System.out.println("  status              查看版本、配置目录与本地数据库状态（只读本地）");
         System.out.println("  config              查看当前配置，敏感项显示为 ****");
-        System.out.println("  import-key <file>   导入本机密钥文件（32 字节 ft-key-v1 或原始密钥）");
+        System.out.println("  import-key <file>   导入离线密钥库（offline.keyring 或 96 字节原始密钥材料）");
         System.out.println("  backup <dir>        本地数据库备份（不含明文密钥）");
         System.out.println("  help                显示本帮助");
     }

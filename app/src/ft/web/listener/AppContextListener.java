@@ -6,6 +6,7 @@ import javax.servlet.ServletContextListener;  // 导入上下文监听接口
 
 import ft.app.Config;  // 导入 Config：读取配置/版本
 import ft.db.Migrator;  // 导入 Migrator：读取已应用迁移
+import ft.service.security.LegacyKeyMigrator;  // 导入旧密钥迁移器：FT1 → FTO1
 
 /**
  * 应用上下文侦听（Listener 实现）。
@@ -24,6 +25,8 @@ public final class AppContextListener implements ServletContextListener {  // �
             ctx.setAttribute("ftSchema", Migrator.applied());  // 已应用的迁移版本列表
             ctx.setAttribute("ftOnlineCount", 0);  // 在线用户数初始值
             ctx.setAttribute("ftOnlineSessions", 0);  // 在线会话数初始值
+            int migrated = LegacyKeyMigrator.migrate();  // 旧版 FT1 密文 → 离线新体系 FTO1（幂等）
+            ctx.setAttribute("ftKeyMigrated", migrated);  // 迁移条数写入 application 域（仅诊断用）
         } catch (Exception ex) {  // 启动异常
             throw new RuntimeException("应用启动失败: " + ex.getMessage(), ex);  // 包装成运行时异常让容器启动失败
         }  // 结束启动 try

@@ -10,10 +10,12 @@ import ft.crypto.Pq;
 import ft.util.Codec;
 
 /**
- * 本机密钥：独立版唯一的密钥根，用于派生字段加密密钥与本地敏感数据封装密钥。
+ * 旧版本机密钥（V1.2.3 及以前遗留，仅用于历史 FT1 密文的只读兼容）。
  *
- * 密钥材料是一份 32 字节随机种子，存放在用户私有目录 local.key（ACL 收紧到当前用户）。
- * 各用途子密钥由 HKDF-SHA256 派生，避免同一密钥多用途复用。
+ * <p><b>V1.3.0 起不再是离线版的密钥根</b>：新版的字段加密、盲索引与本地敏感数据封装由
+ * {@link OfflineKeyring} 的独立离线密钥体系承担（offline.keyring，FTO1.offv1.*）。
+ * 本类仅保留读取旧 local.key 的能力，供 {@link FieldCrypto#decryptLegacy(String)} 解析历史密文；
+ * 不再用于产生任何新密文。</p>
  */
 public final class LocalKey {
 

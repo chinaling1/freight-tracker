@@ -1,8 +1,6 @@
 package ft.web.servlet;  // 包声明：Web 层
 
-import ft.web.support.Web;
-
-import ft.web.support.BaseServlet;
+import ft.web.support.BaseServlet;  // Servlet 基类：redirect
 
 import java.io.IOException;  // 导入 IOException
 
@@ -10,8 +8,13 @@ import javax.servlet.http.HttpServletRequest;  // 导入 HttpServletRequest
 import javax.servlet.http.HttpServletResponse;  // 导入 HttpServletResponse
 import javax.servlet.http.HttpSession;  // 导入 HttpSession：待销毁的会话
 
-/** 登出：销毁 Session。 */
-public final class LogoutServlet extends BaseServlet {  // 类：登出（销毁 Session）
+/**
+ * 登出 Controller。
+ *
+ * <p>仅销毁 HTTP Session（Web 层语义），无数据库/领域规则可下沉，
+ * 因此不需要调用 Service；与桌面端 {@code op=logout} 的会话处理保持一致。</p>
+ */
+public final class LogoutServlet extends BaseServlet {  // 登出控制器：只处理 Session
 
     private static final long serialVersionUID = 1L;  // 序列化版本号
 

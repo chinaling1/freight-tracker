@@ -1,5 +1,11 @@
 package ft.app.ui;
 
+import ft.app.ui.view.FlowBoardView;
+import ft.app.ui.view.FlowModeView;
+import ft.app.ui.view.FlowReminderCountsView;
+import ft.app.ui.view.FlowReminderView;
+import ft.app.ui.view.FlowTemplateView;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -62,18 +68,112 @@ import javax.swing.table.JTableHeader;
  * 流程清单追踪提醒的四个界面模块（对应 PRD）。
  *
  * 设计原则：
- *   1. 不依赖 DesktopApp 的私有字段，通过回调接口与宿主交互（取 session、调用 API）。
+ *   1. 不依赖 DesktopApp 的私有字段，通过回调接口与宿主交互（类型化用例方法 + 主题取色）。
  *   2. 所有颜色都来自宿主 Theme（api.panel/alternate/text/border/primary/danger/success），
  *      自建组件（看板列、任务卡片、进度条、标签、提醒卡片）统一登记到 themePainters，
  *      主题切换时重新上色，保证暗色模式下所有文字可读。
  *   3. 视觉结构对齐参考项目（Electron 版）：统计卡 + 业务类型标签 + 四列卡片看板 /
  *      2x2 模板卡片 / 纵向提醒卡片；业务逻辑与 API 调用保持原样。
+ *
+ * <p>本类同时实现 {@link FlowBoardView}/{@link FlowTemplateView}/{@link FlowReminderCountsView}，
+ * 首屏与刷新由四个流程 Presenter 的异步 {@code load*} 方法驱动，经 {@code UiDispatcher} 切回 EDT
+ * 后回调 setSummary/setTasks/setNodes/setTemplates/setReminders/setCounts 渲染；View 内不再拼 op 名。</p>
  */
-public final class FlowPanels {
+public final class FlowPanels implements FlowBoardView, FlowTemplateView, FlowReminderCountsView {
 
-    /** 宿主回调：执行 op 并返回 JSON Map。 */
+    /**
+     * 宿主回调（View→Presenter 的窄端口）：只暴露类型化的用例方法，op 名与参数键组装全部留在
+     * Presenter 层（由 {@code FlowPresenterBridge} 实现并转发给四个流程 Presenter）。
+     * 带 {@code load*} 前缀的方法为异步首屏/刷新入口，Presenter 取数后经 EDT 回调本类的 View 方法。
+     */
     public interface Api {
+        /**
+         * 协议级兼容入口（契约 2.5.3）：按 op 透传调用，实现由 FlowPresenterBridge 提供并转调对应 Presenter。
+         * 本类与 FlowModePanel 已全部改用下方类型化用例方法，不再调用本入口。
+         */
         Map<String, Object> call(String op, Map<String, String> params) throws Exception;
+
+        /* ---- 看板（FlowBoardPresenter） ---- */
+        /** 看板四列统计（返回 counts 等服务端键）。 */
+        Map<String, Object> summary(String biz) throws Exception;
+        /** 任务列表（biz + status 筛选）。 */
+        List<Map<String, Object>> tasks(String biz, String status) throws Exception;
+        /** 某任务实例的节点清单。 */
+        List<Map<String, Object>> taskNodes(String taskId) throws Exception;
+        /** 提交节点状态（params: node_id/status）。 */
+        Map<String, Object> nodeSet(Map<String, String> params) throws Exception;
+        /** 节点改期（params: node_id/planned_at）。 */
+        Map<String, Object> nodePlan(Map<String, String> params) throws Exception;
+        /** 编辑任务（params: id/customer_* / container / cutoff / biz / start_date）。 */
+        Map<String, Object> taskUpdate(Map<String, String> params) throws Exception;
+        /** 新建任务（params: customer_* / biz / container / cutoff / start_date / remark）。 */
+        Map<String, Object> taskCreate(Map<String, String> params) throws Exception;
+        /** 客户下拉联想数据（返回 customers 键）。 */
+        Map<String, Object> customers() throws Exception;
+        /** 异步加载看板统计与任务列表，回调 {@link FlowBoardView}。 */
+        void loadBoard(FlowBoardView view, String biz);
+        /** 异步加载某任务节点清单，回调 {@link FlowBoardView#setNodes(List)}。 */
+        void loadBoardNodes(FlowBoardView view, String taskId);
+
+        /* ---- 模板与审计（FlowTemplatePresenter） ---- */
+        /** 四种业务类型的全部标准模板。 */
+        Map<String, Object> templates() throws Exception;
+        /** 按业务类型读取模板。 */
+        Map<String, Object> templates(String biz) throws Exception;
+        /** 新增模板节点（params: biz/name/offset_hours/reminder）。 */
+        Map<String, Object> tplNodeAdd(Map<String, String> params) throws Exception;
+        /** 编辑模板节点（params: node_id/name/offset_hours/reminder）。 */
+        Map<String, Object> tplNodeUpdate(Map<String, String> params) throws Exception;
+        /** 模板节点上移/下移（params: node_id/direction）。 */
+        Map<String, Object> tplNodeMove(Map<String, String> params) throws Exception;
+        /** 删除模板节点（params: node_id）。 */
+        Map<String, Object> tplNodeDelete(Map<String, String> params) throws Exception;
+        /** 恢复内置模板节点（params: biz）。 */
+        Map<String, Object> tplNodeRestore(Map<String, String> params) throws Exception;
+        /** 某流程实例的流转审计记录。 */
+        List<Map<String, Object>> transitions(String instanceId) throws Exception;
+        /** 异步加载四种标准模板，回调 {@link FlowTemplateView#setTemplates(Map)}。 */
+        void loadTemplates(FlowTemplateView view);
+
+        /* ---- 提醒（FlowReminderPresenter） ---- */
+        /** 提醒页完整数据（reminders + counts）。 */
+        Map<String, Object> remindersData() throws Exception;
+        /** 待办提醒列表。 */
+        List<Map<String, Object>> reminders() throws Exception;
+        /** 立即扫描提醒（返回 added/counts）。 */
+        Map<String, Object> reminderScan() throws Exception;
+        /** 稍后提醒（params: node_id/minutes）。 */
+        Map<String, Object> snooze(Map<String, String> params) throws Exception;
+        /** 提醒卡片「标记完成」：将节点置为 done。 */
+        Map<String, Object> completeNode(String nodeId) throws Exception;
+        /** 异步加载提醒列表与统计，回调提醒视图。 */
+        void loadReminders(FlowReminderView view);
+
+        /* ---- 自定义模式（FlowModePresenter） ---- */
+        /** 自定义模式列表。 */
+        List<Map<String, Object>> modes() throws Exception;
+        /** 模式节点列表。 */
+        List<Map<String, Object>> modeNodes(String modeId) throws Exception;
+        /** 新增模式（params: code/name/biz_type/scope/status/description）。 */
+        Map<String, Object> modeCreate(Map<String, String> params) throws Exception;
+        /** 编辑模式（params: id/code/name/biz_type/scope/status/description）。 */
+        Map<String, Object> modeUpdate(Map<String, String> params) throws Exception;
+        /** 删除模式（params: id）。 */
+        Map<String, Object> modeDelete(Map<String, String> params) throws Exception;
+        /** 新增模式节点（params: mode_id/node_key/name/offset_hours/duration_minutes/reminder）。 */
+        Map<String, Object> modeNodeAdd(Map<String, String> params) throws Exception;
+        /** 编辑模式节点（params: id/name/offset_hours/...）。 */
+        Map<String, Object> modeNodeUpdate(Map<String, String> params) throws Exception;
+        /** 删除模式节点（params: id）。 */
+        Map<String, Object> modeNodeDelete(Map<String, String> params) throws Exception;
+        /** 按自定义模式创建任务（params: mode_id/customer_* / container / cutoff / start_date / remark）。 */
+        Map<String, Object> taskFromMode(Map<String, String> params) throws Exception;
+        /** 异步加载模式列表，回调 {@link FlowModeView#setModes(List)}。 */
+        void loadModes(FlowModeView view);
+        /** 异步加载指定模式的节点，回调 {@link FlowModeView#setNodes(List)}。 */
+        void loadModeNodes(FlowModeView view, String modeId);
+
+        /* ---- 主题/当前用户（View 关注点） ---- */
         String currentUser();
         Color panel();
         Color alternate();
@@ -333,24 +433,61 @@ public final class FlowPanels {
         return boardRoot;
     }
 
-    private void refreshBoard() {  // 页面：刷新看板（flow_summary + flow_tasks）
+    /**
+     * 页面：刷新看板。改为 FlowBoardPresenter 异步加载（loadBoard）：后台取统计与任务列表，
+     * 经 UiDispatcher 切回 EDT 后分别回调 {@link #setSummary(Map)} / {@link #setTasks(List)} 渲染。
+     */
+    private void refreshBoard() {
+        api.loadBoard(this, bizFilter);
+    }
+
+    /**
+     * FlowBoardView.setSummary 实现：渲染四列统计卡并重新应用主题（counts 保持服务端顶层键）。
+     * 由 FlowBoardPresenter.load 在 EDT 回调。
+     */
+    @Override public void setSummary(Map<String, Object> summary) {
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("biz", bizFilter);
-            Map<String, Object> r = api.call("flow_summary", p);  // 请求：flow_summary 读四列统计
-            fillStats(r.get("counts"));
-            refreshTasks();
+            fillStats(summary == null ? null : summary.get("counts"));
             runThemePainters();
         } catch (Exception e) { error(e); }
     }
 
-    private void refreshTasks() {
+    /**
+     * FlowBoardView.setTasks 实现：填充隐藏任务表、重建四列卡片并默认选中第一条任务。
+     * 由 FlowBoardPresenter.load 在 EDT 回调（列表已完成 tasks 键提取）。
+     */
+    @Override public void setTasks(List<Map<String, Object>> tasks) {
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("biz", bizFilter);
-            p.put("status", "全部");
-            fillTasks(api.call("flow_tasks", p));
+            fillTasks(tasks);
+            runThemePainters();
         } catch (Exception e) { error(e); }
+    }
+
+    /**
+     * FlowBoardView.setNodes 实现：把节点清单灌入看板下方节点表（状态下拉可改）。
+     * 由 FlowBoardPresenter.loadNodes 在 EDT 回调（列表已完成 nodes 键提取）。
+     */
+    @Override public void setNodes(List<Map<String, Object>> nodes) {
+        try {
+            if (boardNodeModel == null) return;
+            boardNodeModel.setRowCount(0);
+            boardNodeIds.clear();
+            if (nodes != null) {
+                for (Map<String, Object> nd : nodes) {
+                    boardNodeIds.add(str(nd.get("id")));
+                    boardNodeModel.addRow(new Object[]{
+                            str(nd.get("name")), cnNodeStatus(nd.get("status")),
+                            fmtFull(nd.get("planned_start_at"))
+                    });
+                }
+            }
+            runThemePainters();
+        } catch (Exception e) { error(e); }
+    }
+
+    /** 流程 View 统一错误回调：沿用原「操作失败：… / 错误」弹窗文案。 */
+    @Override public void showError(String message) {
+        JOptionPane.showMessageDialog(null, "操作失败：" + message, "错误", JOptionPane.ERROR_MESSAGE);
     }
 
     /** 统计卡：大号数字 + 中文标签，点击按状态过滤看板列。 */
@@ -410,17 +547,13 @@ public final class FlowPanels {
         return card;
     }
 
-    @SuppressWarnings("unchecked")
-    private void fillTasks(Map<String, Object> r) {
-        Object raw = r.get("tasks");
+    private void fillTasks(List<Map<String, Object>> tasks) {
         taskModel.setRowCount(0);
         taskTable.clearSelection();
         taskIds.clear();
         taskRows.clear();
-        if (raw instanceof List) {
-            for (Object o : (List<Object>) raw) {
-                if (!(o instanceof Map)) continue;
-                Map<String, Object> t = (Map<String, Object>) o;
+        if (tasks != null) {
+            for (Map<String, Object> t : tasks) {
                 int done = num(t.get("node_done"));
                 int total = num(t.get("node_total"));
                 taskIds.add(str(t.get("id")));
@@ -652,30 +785,16 @@ public final class FlowPanels {
         runAll(boardPainters);
     }
 
-    /** 加载选中任务的节点清单；状态列下拉即调用 flow_node_set，无需手工输入节点 ID。 */
-    @SuppressWarnings("unchecked")
-    private void loadBoardNodes() {  // 请求：flow_task_nodes 读节点清单
+    /**
+     * 加载选中任务的节点清单：清空表格后交 FlowBoardPresenter 异步取数（loadBoardNodes），
+     * 返回的节点列表由 {@link #setNodes(List)} 在 EDT 灌表。
+     */
+    private void loadBoardNodes() {  // FlowBoardView：节点清单读取
         if (boardNodeModel == null) return;
         boardNodeModel.setRowCount(0);
         boardNodeIds.clear();
         if (selectedInstanceId == null || selectedInstanceId.isEmpty()) return;
-        try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("id", selectedInstanceId);
-            Map<String, Object> r = api.call("flow_task_nodes", p);  // 请求：flow_task_nodes
-            Object raw = r.get("nodes");
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> nd = (Map<String, Object>) o;
-                    boardNodeIds.add(str(nd.get("id")));
-                    boardNodeModel.addRow(new Object[]{
-                            str(nd.get("name")), cnNodeStatus(str(nd.get("status"))),
-                            fmtFull(nd.get("planned_start_at"))
-                    });
-                }
-            }
-        } catch (Exception e) { error(e); }
+        api.loadBoardNodes(this, selectedInstanceId);
     }
 
     /** 节点状态下拉的落库与看板刷新；刷新后保留当前任务选中状态。 */
@@ -687,7 +806,7 @@ public final class FlowPanels {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("node_id", nodeId);
             p.put("status", status);
-            api.call("flow_node_set", p);  // 请求：flow_node_set（状态流转）
+            api.nodeSet(p);  // Presenter：看板节点状态流转
             // 刷新看板后 fillTasks 会按 selectedInstanceId 恢复选中并重新加载节点
             refreshBoard();
             runAll(boardPainters);
@@ -765,7 +884,7 @@ public final class FlowPanels {
                 p.put("node_id", str(nm.getValueAt(r, 4)));
                 p.put("status", done ? "done" : "pending");
                 try {
-                    api.call("flow_node_set", p);
+                    api.nodeSet(p);
                     loadNodeRows(nm, instanceId, loading);
                     refreshBoard();
                 } catch (Exception ex) { error(ex); }
@@ -785,7 +904,7 @@ public final class FlowPanels {
                 p.put("node_id", str(nm.getValueAt(r, 4)));
                 p.put("planned_at", input.trim());
                 try {
-                    api.call("flow_node_plan", p);  // 请求：flow_node_plan（节点改期）
+                    api.nodePlan(p);  // Presenter：节点改期
                     loadNodeRows(nm, instanceId, loading);
                 } catch (Exception ex) { error(ex); }
             }
@@ -802,19 +921,13 @@ public final class FlowPanels {
         dlg.setVisible(true);
     }
 
-    @SuppressWarnings("unchecked")
     private void loadNodeRows(DefaultTableModel nm, String instanceId, boolean[] loading) {
         loading[0] = true;
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("id", instanceId);
-            Map<String, Object> r = api.call("flow_task_nodes", p);
+            List<Map<String, Object>> nodes = api.taskNodes(instanceId);
             nm.setRowCount(0);
-            Object raw = r.get("nodes");
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> nd = (Map<String, Object>) o;
+            if (nodes != null) {
+                for (Map<String, Object> nd : nodes) {
                     String st = str(nd.get("status"));
                     boolean done = "done".equals(st) || "completed".equals(st);
                     nm.addRow(new Object[]{ Boolean.valueOf(done), str(nd.get("name")), cnStatus(st),
@@ -855,7 +968,7 @@ public final class FlowPanels {
         p.put("biz", String.valueOf(biz.getSelectedItem()));
         p.put("start_date", start.getText().trim());
         try {
-            api.call("flow_task_update", p);  // 请求：flow_task_update
+            api.taskUpdate(p);  // Presenter：编辑任务
             refreshBoard();
             JOptionPane.showMessageDialog(boardRoot, "任务已更新，节点计划时间已重算");
         } catch (Exception ex) { error(ex); }
@@ -872,8 +985,8 @@ public final class FlowPanels {
         box.setEditable(true);
         Map<String, String> ids = new LinkedHashMap<String, String>();
         try {
-            Map<String, Object> r = api.call("flow_customers", new LinkedHashMap<String, String>());
-            Object raw = r.get("customers");
+            Map<String, Object> r = api.customers();  // Presenter：客户联想数据
+            Object raw = r == null ? null : r.get("customers");
             if (raw instanceof List) {
                 for (Object o : (List<Object>) raw) {
                     if (!(o instanceof Map)) continue;
@@ -1058,8 +1171,8 @@ public final class FlowPanels {
                     p.put("cutoff", cutoff.getText().trim());
                     p.put("start_date", startDate.getText().trim());
                     p.put("remark", remark.getText().trim());
-                    Map<String, Object> r = api.call("flow_task_create", p);  // 请求：flow_task_create
-                    if (Boolean.TRUE.equals(r.get("ok"))) {
+                    Map<String, Object> r = api.taskCreate(p);  // Presenter：创建任务
+                    if (r != null && Boolean.TRUE.equals(r.get("ok"))) {
                         JOptionPane.showMessageDialog(root, "任务已创建，流程节点已自动加载");
                         customer.setSelectedItem(""); container.setText(""); remark.setText("");
                     }
@@ -1132,10 +1245,8 @@ public final class FlowPanels {
     @SuppressWarnings("unchecked")
     private void previewTasks(JComboBox<String> biz, JTextField startDate, JTextArea preview) {
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("biz", String.valueOf(biz.getSelectedItem()));
-            Map<String, Object> r = api.call("flow_templates", p);  // 请求：flow_templates（模板节点读取）
-            Object raw = r.get("templates");
+            Map<String, Object> r = api.templates(String.valueOf(biz.getSelectedItem()));  // Presenter：按业务类型读模板节点
+            Object raw = r == null ? null : r.get("templates");
             Date base = parseDate(startDate.getText());
             StringBuilder sb = new StringBuilder();
             if (raw instanceof List) {
@@ -1195,7 +1306,7 @@ public final class FlowPanels {
                     p.put("name", str(getValueAt(r, 1)));
                     p.put("offset_hours", String.valueOf(num(getValueAt(r, 2))));
                     p.put("reminder", String.valueOf(Boolean.TRUE.equals(v)));
-                    api.call("flow_tpl_node_update", p);
+                    api.tplNodeUpdate(p);
                 } catch (Exception ex) { error(ex); }
             }
         };
@@ -1364,28 +1475,43 @@ public final class FlowPanels {
         return root;
     }
 
-    /** 加载模板卡片（业务类型 + 节点数 + 图标），默认选中当前模板。 */
-    @SuppressWarnings("unchecked")
+    /**
+     * 加载模板卡片（业务类型 + 节点数 + 图标），默认选中当前模板。
+     * 改为 FlowTemplatePresenter 异步加载（loadTemplates）：取数完成后在 EDT 回调
+     * {@link #setTemplates(Map)} 构建卡片，再刷新节点明细与实例下拉。
+     */
     private void refreshTemplates() {
+        api.loadTemplates(this);
+    }
+
+    /**
+     * FlowTemplateView.setTemplates 实现：用服务端 templates 列表重建 2x2 模板卡片，
+     * 随后同步刷新节点明细与流转审计的实例下拉。由 FlowTemplatePresenter.load 在 EDT 回调。
+     */
+    @Override public void setTemplates(Map<String, Object> templates) {
         try {
-            Map<String, Object> r = api.call("flow_templates", new LinkedHashMap<String, String>());
-            Object raw = r.get("templates");
+            List<Map<String, Object>> list = new ArrayList<Map<String, Object>>();
+            Object raw = templates == null ? null : templates.get("templates");
+            if (raw instanceof List) {
+                for (Object o : (List<?>) raw) {
+                    if (!(o instanceof Map)) continue;
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> t = (Map<String, Object>) o;
+                    list.add(t);
+                }
+            }
             templateBiz.clear();
             if (tplGrid != null) {
                 tplGrid.removeAll();
                 tplPainters.clear();
             }
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> t = (Map<String, Object>) o;
-                    String biz = str(t.get("biz_type"));
-                    Object nodes = t.get("nodes");
-                    int cnt = nodes instanceof List ? ((List<?>) nodes).size() : 0;
-                    int index = templateBiz.size();
-                    templateBiz.add(biz);
-                    if (tplGrid != null) tplGrid.add(templateCard(index, biz, cnt));
-                }
+            for (Map<String, Object> t : list) {
+                String biz = str(t.get("biz_type"));
+                Object nodes = t.get("nodes");
+                int cnt = nodes instanceof List ? ((List<?>) nodes).size() : 0;
+                int index = templateBiz.size();
+                templateBiz.add(biz);
+                if (tplGrid != null) tplGrid.add(templateCard(index, biz, cnt));
             }
             if (tplGrid != null) {
                 if (templateBiz.isEmpty()) {
@@ -1479,10 +1605,8 @@ public final class FlowPanels {
         if (tplIndex < 0 || tplIndex >= templateBiz.size()) return;
         String biz = templateBiz.get(tplIndex);
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("biz", biz);
-            Map<String, Object> r = api.call("flow_templates", p);
-            Object raw = r.get("templates");
+            Map<String, Object> r = api.templates(biz);  // Presenter：按业务类型读模板节点
+            Object raw = r == null ? null : r.get("templates");
             List<Map<String, Object>> nodes = new ArrayList<Map<String, Object>>();
             if (raw instanceof List) {
                 for (Object o : (List<Object>) raw) {
@@ -1516,17 +1640,12 @@ public final class FlowPanels {
     @SuppressWarnings("unchecked")
     private void refreshInstances() {
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("biz", "全部"); p.put("status", "全部");
-            Map<String, Object> r = api.call("flow_tasks", p);
-            Object raw = r.get("tasks");
+            List<Map<String, Object>> tasks = api.tasks("全部", "全部");  // Presenter：全部任务，供审计下拉使用
             Object prev = auditInstance.getSelectedItem();
             auditInstance.removeAllItems();
             auditInstanceIds.clear();
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> t = (Map<String, Object>) o;
+            if (tasks != null) {
+                for (Map<String, Object> t : tasks) {
                     auditInstanceIds.add(str(t.get("id")));
                     auditInstance.addItem(str(t.get("instance_no")) + " · " + str(t.get("customer_name")));
                 }
@@ -1537,20 +1656,14 @@ public final class FlowPanels {
     }
 
     /** 读取所选实例的节点流转历史，展示操作动作、时间、操作人与起止节点。 */
-    @SuppressWarnings("unchecked")
     private void refreshTransitions() {
         auditModel.setRowCount(0);
         int i = auditInstance.getSelectedIndex();
         if (i < 0 || i >= auditInstanceIds.size()) return;
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("instance_id", auditInstanceIds.get(i));
-            Map<String, Object> r = api.call("flow_transitions", p);  // 请求：flow_transitions（流转历史）
-            Object raw = r.get("transitions");
-            if (!(raw instanceof List)) return;
-            for (Object o : (List<Object>) raw) {
-                if (!(o instanceof Map)) continue;
-                Map<String, Object> t = (Map<String, Object>) o;
+            List<Map<String, Object>> transitions = api.transitions(auditInstanceIds.get(i));  // Presenter：流转历史
+            if (transitions == null) return;
+            for (Map<String, Object> t : transitions) {
                 String from = str(t.get("from_node_key"));
                 String to = str(t.get("to_node_key"));
                 auditModel.addRow(new Object[]{
@@ -1573,7 +1686,7 @@ public final class FlowPanels {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("biz", templateBiz.get(tplIndex)); p.put("name", name.trim());
             p.put("offset_hours", String.valueOf(hours)); p.put("reminder", "1");
-            api.call("flow_tpl_node_add", p);  // 请求：flow_tpl_node_add
+            api.tplNodeAdd(p);  // Presenter：新增模板节点
             refreshTemplates();
         } catch (Exception e) { error(e); }
     }
@@ -1592,7 +1705,7 @@ public final class FlowPanels {
             p.put("node_id", tplNodeIds.get(r)); p.put("name", name.trim());
             p.put("offset_hours", String.valueOf(hours));
             p.put("reminder", String.valueOf(Boolean.TRUE.equals(tplNodeModel.getValueAt(r, 3))));
-            api.call("flow_tpl_node_update", p);  // 请求：flow_tpl_node_update
+            api.tplNodeUpdate(p);  // Presenter：编辑模板节点
             refreshTemplateNodes();
         } catch (Exception e) { error(e); }
     }
@@ -1603,7 +1716,7 @@ public final class FlowPanels {
         try {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("node_id", tplNodeIds.get(r)); p.put("direction", direction);
-            api.call("flow_tpl_node_move", p);  // 请求：flow_tpl_node_move
+            api.tplNodeMove(p);  // Presenter：模板节点上移/下移
             refreshTemplateNodes();
             int target = Math.max(0, Math.min(tplNodeModel.getRowCount() - 1,
                     r + ("up".equals(direction) ? -1 : 1)));
@@ -1622,7 +1735,7 @@ public final class FlowPanels {
         try {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("node_id", tplNodeIds.get(r));
-            api.call("flow_tpl_node_delete", p);  // 请求：flow_tpl_node_delete
+            api.tplNodeDelete(p);  // Presenter：删除模板节点
             refreshTemplates();
         } catch (Exception e) { error(e); }
     }
@@ -1636,7 +1749,7 @@ public final class FlowPanels {
         try {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("biz", templateBiz.get(tplIndex));
-            api.call("flow_tpl_node_restore", p);  // 请求：flow_tpl_node_restore
+            api.tplNodeRestore(p);  // Presenter：恢复内置模板节点
             refreshTemplates();
         } catch (Exception e) { error(e); }
     }
@@ -1717,8 +1830,8 @@ public final class FlowPanels {
         scan.addActionListener(new ActionListener() {
             @Override public void actionPerformed(ActionEvent e) {
                 try {
-                    Map<String, Object> r = api.call("flow_reminder_scan", new LinkedHashMap<String, String>());  // 请求：flow_reminder_scan（提醒扫描）
-                    JOptionPane.showMessageDialog(remindersRoot, "本次新增提醒 " + num(r.get("added")) + " 条");
+                    Map<String, Object> r = api.reminderScan();  // Presenter：提醒扫描
+                    JOptionPane.showMessageDialog(remindersRoot, "本次新增提醒 " + num(r == null ? null : r.get("added")) + " 条");
                     refreshReminders();
                 } catch (Exception ex) { error(ex); }
             }
@@ -1838,11 +1951,8 @@ public final class FlowPanels {
         String nodeId = str(src.getClientProperty("node_id"));
         if (nodeId.isEmpty()) return;
         try {
-            Map<String, String> p = new LinkedHashMap<String, String>();
-            p.put("node_id", nodeId);
-            // CK_in_status 只接受小写 done（不能用 DONE）
-            p.put("status", "done");
-            api.call("flow_node_set", p);  // 请求：flow_node_set（提醒卡片标记完成）
+            // 完成语义（node_id + status=done）由 FlowReminderPresenter.completeNode 固定，View 不再拼状态码
+            api.completeNode(nodeId);
             JOptionPane.showMessageDialog(remindersRoot, "节点已标记完成");
             refreshReminders();
         } catch (Exception ex) { error(ex); }
@@ -1855,30 +1965,33 @@ public final class FlowPanels {
             Map<String, String> p = new LinkedHashMap<String, String>();
             p.put("node_id", nodeId);
             p.put("minutes", String.valueOf(minutes));
-            api.call("flow_snooze", p);  // 请求：flow_snooze（稍后提醒）
+            api.snooze(p);  // Presenter：稍后提醒
             JOptionPane.showMessageDialog(remindersRoot, "已稍后提醒 " + minutes + " 分钟");
             refreshReminders();
         } catch (Exception ex) { error(ex); }
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * 刷新提醒：改为 FlowReminderPresenter 异步加载（loadReminders），后台取 reminders + counts，
+     * 切回 EDT 后回调 {@link #setReminders(List)} 渲染卡片、{@link #setCounts(Map)} 更新逾期角标。
+     */
     private void refreshReminders() {
-        try {
-            Map<String, Object> r = api.call("flow_reminders", new LinkedHashMap<String, String>());
-            Object counts = r.get("counts");
-            overdueCount = counts instanceof Map ? num(((Map<?, ?>) counts).get("overdue")) : 0;
-            updateBadge(overdueBadge, overdueCount);
+        api.loadReminders(this);
+    }
 
+    /**
+     * FlowReminderView.setReminders 实现：按当前紧急度筛选重建提醒卡片列表。
+     * 由 FlowReminderPresenter.load 在 EDT 回调（列表已完成 reminders 键提取）。
+     */
+    @Override public void setReminders(List<Map<String, Object>> reminders) {
+        try {
             String want = urgencyFilter == null ? "全部" : String.valueOf(urgencyFilter.getSelectedItem());
             if (reminderList == null) return;
             reminderList.removeAll();
             reminderPainters.clear();
             int shown = 0;
-            Object raw = r.get("reminders");
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> x = (Map<String, Object>) o;
+            if (reminders != null) {
+                for (Map<String, Object> x : reminders) {
                     if (!matchUrgency(want, str(x.get("urgency")))) continue;
                     reminderList.add(reminderCard(x));
                     reminderList.add(Box.createVerticalStrut(8));
@@ -1902,6 +2015,15 @@ public final class FlowPanels {
             reminderList.repaint();
             runThemePainters();
         } catch (Exception e) { error(e); }
+    }
+
+    /**
+     * FlowReminderCountsView.setCounts 实现：按服务端 counts.overdue 更新「逾期 N」角标。
+     * 由 FlowReminderPresenter.load 在 setReminders 之后于 EDT 回调；counts 缺失按 0 处理。
+     */
+    @Override public void setCounts(Map<String, Object> counts) {
+        overdueCount = counts == null ? 0 : num(counts.get("overdue"));
+        updateBadge(overdueBadge, overdueCount);
     }
 
     private void updateBadge(JLabel badge, int overdue) {

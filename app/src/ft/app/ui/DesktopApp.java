@@ -26,13 +26,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -70,8 +64,22 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.table.DefaultTableModel;
 
-import ft.service.security.LocalKey;
-import ft.util.Json;
+import ft.service.security.OfflineKeyring;
+import ft.app.model.ApiClient;
+import ft.app.model.ApiClientImpl;
+import ft.app.presenter.AppPresenter;
+import ft.app.presenter.DashboardPresenter;
+import ft.app.presenter.CustomerPresenter;
+import ft.app.presenter.ContactPresenter;
+import ft.app.presenter.FlowBoardPresenter;
+import ft.app.presenter.FlowTemplatePresenter;
+import ft.app.presenter.FlowReminderPresenter;
+import ft.app.presenter.FlowModePresenter;
+import ft.app.presenter.FlowPresenterBridge;
+import ft.app.presenter.UiDispatcher;
+import ft.app.ui.view.DashboardView;
+import ft.app.ui.view.CustomerView;
+import ft.app.ui.view.ContactView;
 
 /**
  * 桌面原生主界面（纯 Swing，不打开系统浏览器）。
@@ -84,7 +92,6 @@ import ft.util.Json;
  */
 public final class DesktopApp {
 
-    private static final String BASE = "http://127.0.0.1:8765";
     /** 企业主色：深蓝 #1e3a5f（对齐参考工作台 --accent）。 */
     private static final Color PRIMARY = new Color(30, 58, 95);
     private static final Color MUTED = new Color(107, 114, 128);
@@ -339,8 +346,39 @@ public final class DesktopApp {
 
     private final JFrame frame;
     private Theme theme = "dark".equalsIgnoreCase(Config.get("ui.theme", "light")) ? Theme.DARK : Theme.LIGHT;
-    private String sessionCookie;
     private Map<String, Object> me;
+
+    /* ---------- MVP 组合根：ApiClient + 全部 Presenter + UI 线程分发器 ---------- */
+    /** 远端 API 客户端：封装原内嵌 HTTP post/param/ApiResult 逻辑。 */
+    private final ApiClient api = new ApiClientImpl();
+    /** UI 线程分发器：Presenter 后台取数后借此切回 EDT。 */
+    private final UiDispatcher ui = new UiDispatcher() {
+        @Override public void post(Runnable task) { SwingUtilities.invokeLater(task); }
+    };
+    private final AppPresenter appPresenter = new AppPresenter(api, ui);
+    private final DashboardPresenter dashboardPresenter = new DashboardPresenter(api, ui);
+    private final CustomerPresenter customerPresenter = new CustomerPresenter(api, ui);
+    private final ContactPresenter contactPresenter = new ContactPresenter(api, ui);
+    private final FlowBoardPresenter flowBoardPresenter = new FlowBoardPresenter(api, ui);
+    private final FlowTemplatePresenter flowTemplatePresenter = new FlowTemplatePresenter(api, ui);
+    private final FlowReminderPresenter flowReminderPresenter = new FlowReminderPresenter(api, ui);
+    private final FlowModePresenter flowModePresenter = new FlowModePresenter(api, ui);
+    /** 流程事件桥：作为唯一 FlowPanels.Api 实例传给流程面板。 */
+    private FlowPresenterBridge flowBridge;
+
+    /* ---------- View 适配器：把 Presenter 回调转成对现有组件的渲染 ---------- */
+    private final DashboardView dashboardView = new DashboardView() {
+        @Override public void render(Map<String, Object> model) { renderDashboard(model); }
+        @Override public void showError(String message) { error(message); }
+    };
+    private final CustomerView customerView = new CustomerView() {
+        @Override public void setRows(java.util.List<Map<String, Object>> rows) { fillCustomerRows(rows); }
+        @Override public void showError(String message) { error(message); }
+    };
+    private final ContactView contactView = new ContactView() {
+        @Override public void setRows(java.util.List<Map<String, Object>> rows) { fillContactRows(rows); }
+        @Override public void showError(String message) { error(message); }
+    };
 
     private final JPanel cardRoot = new JPanel(new CardLayout());
     private JPanel loginPanel;
@@ -398,11 +436,11 @@ public final class DesktopApp {
         applyTheme(theme, false);
 
         // PRD 模块四：登录后每 60 秒自动扫描一次提醒；未登录时直接跳过，绝不碰数据库。
+        // 迁到 FlowReminderPresenter.scanSilently：失败静默跳过，语义与原定时提醒扫描一致。
         reminderScheduler.scheduleWithFixedDelay(new Runnable() {
             @Override public void run() {
-                if (sessionCookie == null || me == null) return;
-                try { post("/api/desktop", param("op", "flow_reminder_scan")); }
-                catch (Exception ignore) { /* 服务暂不可用时静默跳过，下个周期重试 */ }
+                if (!appPresenter.isLoggedIn()) return;
+                flowReminderPresenter.scanSilently();
             }
         }, 60, 60, TimeUnit.SECONDS);
     }
@@ -541,40 +579,22 @@ public final class DesktopApp {
 
     private void performLogin(final String user, final String pass, final JButton btn) {
         if (btn != null) { btn.setEnabled(false); btn.setText("正在登录…"); }
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    Map<String, String> p = new LinkedHashMap<String, String>();
-                    p.put("op", "login");
-                    p.put("username", user);
-                    p.put("password", pass);
-                    ApiResult r = post("/api/desktop", p);
-                    if (r.status == 200 && r.cookie != null) sessionCookie = r.cookie;
-                    if (r.status >= 200 && r.status < 300) {
-                        Map<String, Object> who = Json.obj(post("/api/desktop", param("op", "whoami")).body);
-                        me = who;
-                        SwingUtilities.invokeLater(new Runnable() {
-                            @Override public void run() { buildMain(); showCard("main"); }
-                        });
-                    } else {
-                        final String err = r.json != null ? Json.str(r.json, "err", "登录失败") : "登录失败";
-                        SwingUtilities.invokeLater(new Runnable() {
-                            @Override public void run() {
-                                JOptionPane.showMessageDialog(frame, err, "登录失败", JOptionPane.ERROR_MESSAGE);
-                                if (btn != null) { btn.setEnabled(true); btn.setText("登 录"); }
-                            }
-                        });
-                    }
-                } catch (final Exception ex) {
-                    SwingUtilities.invokeLater(new Runnable() {
-                        @Override public void run() {
-                            JOptionPane.showMessageDialog(frame, "无法连接本地服务：" + ex.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
-                            if (btn != null) { btn.setEnabled(true); btn.setText("登 录"); }
-                        }
-                    });
-                }
+        // 登录/登出编排迁到 AppPresenter：后台线程调用 login→whoami，回调经 UiDispatcher 切回 EDT。
+        appPresenter.login(user, pass, new AppPresenter.LoginCallback() {
+            @Override public void onSuccess(Map<String, Object> who) {
+                me = who;
+                buildMain();
+                showCard("main");
             }
-        }, "ft-login").start();
+            @Override public void onLoginFailure(String err) {
+                JOptionPane.showMessageDialog(frame, err, "登录失败", JOptionPane.ERROR_MESSAGE);
+                if (btn != null) { btn.setEnabled(true); btn.setText("登 录"); }
+            }
+            @Override public void onConnectionError(String msg) {
+                JOptionPane.showMessageDialog(frame, "无法连接本地服务：" + msg, "错误", JOptionPane.ERROR_MESSAGE);
+                if (btn != null) { btn.setEnabled(true); btn.setText("登 录"); }
+            }
+        });
     }
 
     // ---------------- 主界面 ----------------
@@ -649,8 +669,9 @@ public final class DesktopApp {
         JButton logout = topButton("退出");
         logout.addActionListener(new ActionListener() {
             @Override public void actionPerformed(ActionEvent e) {
-                try { post("/api/desktop", param("op", "logout")); } catch (Exception ignore) { }
-                sessionCookie = null; me = null; showCard("login");
+                // 登出迁到 AppPresenter：静默调用 logout 并清空会话与当前用户。
+                appPresenter.logout();
+                me = null; showCard("login");
             }
         });
         actions.add(avatar); actions.add(userLabel); actions.add(themeButton); actions.add(logout);
@@ -662,25 +683,23 @@ public final class DesktopApp {
         contentPanel.putClientProperty("ft.theme.canvas", Boolean.TRUE);
         contentPanel.setBackground(canvasColor());
 
-        // 流程清单追踪提醒（PRD 四模块）放在最前，作为主界面
-        flowPanels = new FlowPanels(new FlowPanels.Api() {
-            @Override public Map<String, Object> call(String op, Map<String, String> params) throws Exception {
-                ApiResult r = post("/api/desktop", withOp(op, params));
-                check(r);
-                return r.json == null ? new LinkedHashMap<String, Object>() : r.json;
-            }
-            @Override public String currentUser() {
-                return me == null ? "" : String.valueOf(me.get("display_name"));
-            }
-            @Override public Color panel() { return theme.panel; }
-            @Override public Color alternate() { return theme.alternate; }
-            @Override public Color text() { return theme.text; }
-            @Override public Color border() { return theme.border; }
-            @Override public Color primary() { return theme == Theme.DARK ? new Color(96, 165, 250) : BLUE_600; }
-            @Override public Color success() { return theme.success; }
-            @Override public Color warning() { return theme.warning; }
-            @Override public Color danger() { return theme.danger; }
-        });
+        // 流程清单追踪提醒（PRD 四模块）放在最前，作为主界面。
+        // 事件桥由 FlowPresenterBridge 提供：call() 转调四个流程 Presenter；主题/当前用户仍由 View 提供。
+        flowBridge = new FlowPresenterBridge(flowBoardPresenter, flowTemplatePresenter,
+                flowReminderPresenter, flowModePresenter, new FlowPresenterBridge.ThemeProvider() {
+                    @Override public String currentUser() {
+                        return me == null ? "" : String.valueOf(me.get("display_name"));
+                    }
+                    @Override public Color panel() { return theme.panel; }
+                    @Override public Color alternate() { return theme.alternate; }
+                    @Override public Color text() { return theme.text; }
+                    @Override public Color border() { return theme.border; }
+                    @Override public Color primary() { return theme == Theme.DARK ? new Color(96, 165, 250) : BLUE_600; }
+                    @Override public Color success() { return theme.success; }
+                    @Override public Color warning() { return theme.warning; }
+                    @Override public Color danger() { return theme.danger; }
+                });
+        flowPanels = new FlowPanels(flowBridge);
 
         contentPanel.add(flowPanels.buildBoard(), "board");
         contentPanel.add(flowPanels.buildTaskForm(), "new");
@@ -706,9 +725,15 @@ public final class DesktopApp {
         }
         navigateTo(start);
 
-        refreshDashboard();
-        refreshCustomers();
-        refreshContacts();
+        // 整体刷新入口交给 AppPresenter 统一编排（组合根职责边界见契约 2.6）。
+        appPresenter.setRefreshAction(new Runnable() {
+            @Override public void run() {
+                refreshDashboard();
+                refreshCustomers();
+                refreshContacts();
+            }
+        });
+        appPresenter.refreshAll();
         applyTheme(theme, false);   // 主界面是后建的，补做一次全树配色
     }
 
@@ -1005,10 +1030,7 @@ public final class DesktopApp {
                 String id = String.valueOf(customerModel.getValueAt(r, 0));
                 if (JOptionPane.showConfirmDialog(frame, "确认删除该客户？", "确认", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
                 try {
-                    Map<String, String> q = new LinkedHashMap<String, String>();
-                    q.put("op", "customer_delete"); q.put("id", id);  // 桌面端：客户删除 → op=customer_delete
-                    ApiResult res = post("/api/desktop", q);
-                    check(res);
+                    customerPresenter.delete(id);  // 桌面端：客户删除 → op=customer_delete（由 Presenter 转调）
                     refreshCustomers(); status("已删除客户");
                 } catch (Exception ex) { error(ex); }
             }
@@ -1048,9 +1070,7 @@ public final class DesktopApp {
                 String id = String.valueOf(contactModel.getValueAt(r, 0));
                 if (JOptionPane.showConfirmDialog(frame, "确认删除该联系人？", "确认", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
                 try {
-                    Map<String, String> q = new LinkedHashMap<String, String>();
-                    q.put("op", "contact_delete"); q.put("id", id);
-                    check(post("/api/desktop", q));
+                    contactPresenter.delete(id);
                     refreshContacts(); status("已删除联系人");
                 } catch (Exception ex) { error(ex); }
             }
@@ -1081,7 +1101,7 @@ public final class DesktopApp {
         keyDropZone.setBorder(BorderFactory.createCompoundBorder(
                 roundedBorder(theme.border, 10),
                 BorderFactory.createEmptyBorder(14, 18, 14, 18)));
-        keyDropHint = new JLabel("将 32 字节本机密钥文件（ft-key-v1: 文本或原始密钥）拖到此处；密钥内容不会显示");
+        keyDropHint = new JLabel("将离线密钥库文件（offline.keyring，或 96 字节原始密钥材料）拖到此处；密钥内容不会显示");
         keyDropHint.setHorizontalAlignment(JLabel.CENTER);
         keyDropHint.setFont(appFont(Font.PLAIN, FS_BODY));
         keyDropHint.setForeground(theme.muted);
@@ -1110,80 +1130,61 @@ public final class DesktopApp {
 
     // ---------------- 数据刷新 ----------------
 
+    /* 以下三个 refresh 方法不再自己 Json.obj(post(...))：委托 Presenter 后台取数，
+     * 由 View 适配器（dashboardView/customerView/contactView）在 EDT 回调渲染。 */
+
     private void refreshDashboard() {
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    final Map<String, Object> m = Json.obj(post("/api/desktop", param("op", "dashboard")).body);
-                    SwingUtilities.invokeLater(new Runnable() {
-                        @Override public void run() {
-                            StringBuilder sb = new StringBuilder();
-                            sb.append("系统概览\n");
-                            sb.append("────────────────────────────\n");
-                            sb.append("应用版本      ").append(Json.str(m, "version", "")).append('\n');
-                            sb.append("客户总数      ").append(Json.num(m, "customers", 0)).append('\n');
-                            sb.append("联系人总数    ").append(Json.num(m, "contacts", 0)).append('\n');
-                            sb.append("系统用户      ").append(Json.num(m, "users", 0)).append('\n');
-                            sb.append("在线用户      ").append(Json.num(m, "online", 0)).append('\n');
-                            sb.append("运行模式      独立本地版（数据仅保存在本机）").append('\n');
-                            sb.append("数据库结构    ").append(Json.str(m, "schema", "")).append('\n');
-                            dashboardArea.setText(sb.toString());
-                            status("概览已刷新");
-                        }
-                    });
-                } catch (final Exception ex) { SwingUtilities.invokeLater(new Runnable() { @Override public void run() { error(ex); } }); }
-            }
-        }, "ft-dash").start();
+        dashboardPresenter.refresh(dashboardView);
     }
 
     private void refreshCustomers() {
         if (customerModel == null) return;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    final Map<String, Object> m = Json.obj(post("/api/desktop", param("op", "customer_list")).body);  // 桌面端：客户列表 → op=customer_list
-                    final List<?> items = m.get("items") instanceof List ? (List<?>) m.get("items") : new ArrayList<Object>();
-                    SwingUtilities.invokeLater(new Runnable() {
-                        @Override public void run() {
-                            customerModel.setRowCount(0);
-                            for (Object o : items) {
-                                @SuppressWarnings("unchecked") Map<String, Object> r = (Map<String, Object>) o;
-                                customerModel.addRow(new Object[]{
-                                        s(r.get("id")), s(r.get("code")), s(r.get("name")),
-                                        s(r.get("short_name")), s(r.get("status")), s(r.get("country_code")),
-                                        s(r.get("row_version"))});
-                            }
-                            status("客户 " + customerModel.getRowCount() + " 条");
-                        }
-                    });
-                } catch (final Exception ex) { SwingUtilities.invokeLater(new Runnable() { @Override public void run() { error(ex); } }); }
-            }
-        }, "ft-cust").start();
+        customerPresenter.refresh(customerView);
     }
 
     private void refreshContacts() {
         if (contactModel == null) return;
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    final Map<String, Object> m = Json.obj(post("/api/desktop", param("op", "contact_list")).body);
-                    final List<?> items = m.get("items") instanceof List ? (List<?>) m.get("items") : new ArrayList<Object>();
-                    SwingUtilities.invokeLater(new Runnable() {
-                        @Override public void run() {
-                            contactModel.setRowCount(0);
-                            for (Object o : items) {
-                                @SuppressWarnings("unchecked") Map<String, Object> r = (Map<String, Object>) o;
-                                contactModel.addRow(new Object[]{
-                                        s(r.get("id")), s(r.get("customer_id")), s(r.get("name")),
-                                        s(r.get("role_type")), s(r.get("mobile")), s(r.get("email")),
-                                        s(r.get("row_version"))});
-                            }
-                            status("联系人 " + contactModel.getRowCount() + " 条");
-                        }
-                    });
-                } catch (final Exception ex) { SwingUtilities.invokeLater(new Runnable() { @Override public void run() { error(ex); } }); }
-            }
-        }, "ft-cont").start();
+        contactPresenter.refresh(contactView);
+    }
+
+    /** DashboardView.render 实现：按服务端 DTO 键装配概览文本（渲染逻辑原样保留）。 */
+    private void renderDashboard(Map<String, Object> m) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("系统概览\n");
+        sb.append("────────────────────────────\n");
+        sb.append("应用版本      ").append(str(m.get("version"), "")).append('\n');
+        sb.append("客户总数      ").append(num(m.get("customers"), 0)).append('\n');
+        sb.append("联系人总数    ").append(num(m.get("contacts"), 0)).append('\n');
+        sb.append("系统用户      ").append(num(m.get("users"), 0)).append('\n');
+        sb.append("在线用户      ").append(num(m.get("online"), 0)).append('\n');
+        sb.append("运行模式      独立本地版（数据仅保存在本机）").append('\n');
+        sb.append("数据库结构    ").append(str(m.get("schema"), "")).append('\n');
+        dashboardArea.setText(sb.toString());
+        status("概览已刷新");
+    }
+
+    /** CustomerView.setRows 实现：把 Presenter 装配好的行灌入客户表格。 */
+    private void fillCustomerRows(java.util.List<Map<String, Object>> rows) {
+        customerModel.setRowCount(0);
+        for (Map<String, Object> r : rows) {
+            customerModel.addRow(new Object[]{
+                    s(r.get("id")), s(r.get("code")), s(r.get("name")),
+                    s(r.get("short_name")), s(r.get("status")), s(r.get("country_code")),
+                    s(r.get("row_version"))});
+        }
+        status("客户 " + customerModel.getRowCount() + " 条");
+    }
+
+    /** ContactView.setRows 实现：把 Presenter 装配好的行灌入联系人表格。 */
+    private void fillContactRows(java.util.List<Map<String, Object>> rows) {
+        contactModel.setRowCount(0);
+        for (Map<String, Object> r : rows) {
+            contactModel.addRow(new Object[]{
+                    s(r.get("id")), s(r.get("customer_id")), s(r.get("name")),
+                    s(r.get("role_type")), s(r.get("mobile")), s(r.get("email")),
+                    s(r.get("row_version"))});
+        }
+        status("联系人 " + contactModel.getRowCount() + " 条");
     }
 
     // ---------------- 弹窗表单 ----------------
@@ -1223,7 +1224,7 @@ public final class DesktopApp {
 
         try {
             Map<String, String> q = new LinkedHashMap<String, String>();
-            q.put("op", "customer_save");  // 桌面端：客户新增/编辑 → op=customer_save
+            // 桌面端：客户新增/编辑 → op=customer_save（由 CustomerPresenter 补齐 op）
             if (id != null) { q.put("id", id); q.put("row_version", rv); }
             q.put("code", code.getText().trim());
             q.put("name", name.getText().trim());
@@ -1231,7 +1232,7 @@ public final class DesktopApp {
             q.put("status", status.getText().trim());
             q.put("country_code", country.getText().trim());
             q.put("remark", remark.getText().trim());
-            check(post("/api/desktop", q));
+            customerPresenter.save(q);
             refreshCustomers(); status("客户已保存");
         } catch (Exception ex) { error(ex); }
     }
@@ -1255,86 +1256,18 @@ public final class DesktopApp {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
             Map<String, String> q = new LinkedHashMap<String, String>();
-            q.put("op", "contact_save");
             q.put("customer_id", custId.getText().trim());
             q.put("name", name.getText().trim());
             q.put("role_type", role.getText().trim());
             q.put("mobile", mobile.getText().trim());
             q.put("email", email.getText().trim());
-            check(post("/api/desktop", q));
+            contactPresenter.save(q);
             refreshContacts(); status("联系人已保存");
         } catch (Exception ex) { error(ex); }
     }
 
-    // ---------------- HTTP 客户端 ----------------
-
-    private static Map<String, String> param(String k, String v) {
-        Map<String, String> m = new LinkedHashMap<String, String>();
-        m.put(k, v);
-        return m;
-    }
-
-    private static final class ApiResult {
-        int status;
-        String body;
-        String cookie;
-        Map<String, Object> json;
-    }
-
-    /** 给参数集加上 op，且不修改传入的 Map。 */
-    private static Map<String, String> withOp(String op, Map<String, String> params) {
-        Map<String, String> m = new LinkedHashMap<String, String>();
-        if (params != null) m.putAll(params);
-        m.put("op", op);
-        return m;
-    }
-
-    private ApiResult post(String path, Map<String, String> params) throws Exception {
-        StringBuilder data = new StringBuilder();
-        for (Map.Entry<String, String> e : params.entrySet()) {
-            if (data.length() > 0) data.append('&');
-            data.append(URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
-                .append(URLEncoder.encode(e.getValue() == null ? "" : e.getValue(), "UTF-8"));
-        }
-        HttpURLConnection conn = (HttpURLConnection) new URL(BASE + path).openConnection();
-        conn.setRequestMethod("POST");
-        conn.setDoOutput(true);
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(60000);
-        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
-        if (sessionCookie != null) conn.setRequestProperty("Cookie", sessionCookie);
-        OutputStream os = conn.getOutputStream();
-        os.write(data.toString().getBytes(StandardCharsets.UTF_8));
-        os.close();
-
-        String setCookie = conn.getHeaderField("Set-Cookie");
-        if (setCookie != null) {
-            int semi = setCookie.indexOf(';');
-            sessionCookie = semi > 0 ? setCookie.substring(0, semi) : setCookie;
-        }
-
-        ApiResult r = new ApiResult();
-        r.status = conn.getResponseCode();
-        InputStream in = r.status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        if (in != null) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            in.close();
-        }
-        conn.disconnect();
-        r.body = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        try { r.json = Json.obj(r.body); } catch (Exception ignore) { }
-        return r;
-    }
-
-    private static void check(ApiResult r) throws Exception {
-        if (r.status < 200 || r.status >= 300) {
-            String err = r.json != null ? Json.str(r.json, "err", r.body) : r.body;
-            throw new IllegalStateException(err);
-        }
-    }
+    // ---------------- HTTP 客户端已迁至 ft.app.model.ApiClientImpl ----------------
+    // BASE / CSRF / Session Cookie / 错误语义全部原样搬迁，DesktopApp 不再内嵌 HTTP post 逻辑。
 
     // ---------------- 工具 ----------------
 
@@ -1349,6 +1282,11 @@ public final class DesktopApp {
     private void error(Exception e) {
         e.printStackTrace();
         JOptionPane.showMessageDialog(frame, e.getMessage(), "操作失败", JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** View 适配器 showError 回调：沿用原有「操作失败」中文提示文案。 */
+    private void error(String message) {
+        JOptionPane.showMessageDialog(frame, message, "操作失败", JOptionPane.ERROR_MESSAGE);
     }
 
     private void confirmExit() {
@@ -1638,7 +1576,7 @@ public final class DesktopApp {
         new Thread(new Runnable() {
             @Override public void run() {
                 final String[] result = new String[2];
-                try { result[0] = LocalKey.importKeyFile(file); }
+                try { result[0] = OfflineKeyring.importKeyFile(file); }
                 catch (Exception e) { result[1] = safeImportMessage(e); }
                 SwingUtilities.invokeLater(new Runnable() {
                     @Override public void run() {
@@ -1667,6 +1605,12 @@ public final class DesktopApp {
 
     private static String s(Object o) { return o == null ? "" : String.valueOf(o); }
     private static String value(Map<String, String> m, String k) { return m.get(k) == null ? "" : m.get(k); }
+
+    /** DTO 字符串取值：等价于原 Json.str(m, key, default)，键来自服务端 JSON。 */
+    private static String str(Object v, String def) { return v == null ? def : String.valueOf(v); }
+
+    /** DTO 数值取值：等价于原 Json.num(m, key, default)，键来自服务端 JSON。 */
+    private static long num(Object v, long def) { return v instanceof Number ? ((Number) v).longValue() : def; }
 
     public static void main(String[] args) throws Exception {
         Config.init();

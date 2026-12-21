@@ -9,7 +9,6 @@ import ft.store.customer.CustomFieldStore;
 import ft.db.Db;
 import ft.db.Migrator;
 import ft.service.security.FieldCrypto;
-import ft.service.security.LocalKey;
 import ft.service.security.Password;
 import ft.util.Codec;
 import ft.util.Json;
@@ -55,14 +54,24 @@ public class LocalE2E {
     }
 
     private static void testLocalKey() throws Exception {
-        byte[] key = LocalKey.get();
-        ok("本机密钥 32 字节", key != null && key.length == 32);
-        byte[] sealed = LocalKey.seal("test", "hello".getBytes("UTF-8"));
-        byte[] open = LocalKey.open("test", sealed);
-        ok("本机密钥封装可解", "hello".equals(new String(open, "UTF-8")));
+        // 离线版独立密钥体系：三把彼此独立的 32 字节密钥（field / index / vault）
+        byte[] f = ft.service.security.OfflineKeyring.fieldKey();
+        byte[] i = ft.service.security.OfflineKeyring.indexKey();
+        byte[] v = ft.service.security.OfflineKeyring.vaultKey();
+        ok("离线字段密钥 32 字节", f != null && f.length == 32);
+        ok("离线盲索引密钥 32 字节", i != null && i.length == 32);
+        ok("离线封装密钥 32 字节", v != null && v.length == 32);
+        ok("三把密钥彼此独立（不相等）",
+                !java.util.Arrays.equals(f, i) && !java.util.Arrays.equals(f, v) && !java.util.Arrays.equals(i, v));
+        byte[] sealed = ft.service.security.OfflineKeyring.sealVault("hello".getBytes("UTF-8"), "aad");
+        byte[] open = ft.service.security.OfflineKeyring.openVault(sealed, "aad");
+        ok("离线封装密钥可解", "hello".equals(new String(open, "UTF-8")));
         boolean crossPurpose = false;
-        try { LocalKey.open("other", sealed); crossPurpose = true; } catch (Exception ignore) { }
+        try { ft.service.security.OfflineKeyring.openVault(sealed, "other"); crossPurpose = true; } catch (Exception ignore) { }
         ok("不同用途不可解（AAD 绑定）", !crossPurpose);
+        // 密钥文件存在且为 108 字节（魔数 FTOLKEY1）
+        java.io.File kf = ft.app.Config.file(ft.service.security.OfflineKeyring.FILE_NAME);
+        ok("离线密钥库文件存在且长度正确", kf.exists() && kf.length() == ft.service.security.OfflineKeyring.FILE_LENGTH);
     }
 
     private static void testPq() throws Exception {
@@ -97,7 +106,7 @@ public class LocalE2E {
         ok("字段密钥已登记且幂等",
                 Db.queryInt("SELECT COUNT(*) FROM sec.crypto_keys WHERE kid='" + FieldCrypto.kid() + "'") == 1);
         String c = FieldCrypto.encrypt("13800138000");
-        ok("密文格式 FT1.<kid>.<b64url>", c.startsWith("FT1." + FieldCrypto.kid() + "."));
+        ok("密文格式 FTO1.offv1.<b64url>", c.startsWith("FTO1.offv1."));
         ok("密文不含明文", !c.contains("13800138000"));
         ok("解密还原", "13800138000".equals(FieldCrypto.decrypt(c)));
         ok("空值不加密", FieldCrypto.encrypt(null) == null && FieldCrypto.encrypt("") == null);

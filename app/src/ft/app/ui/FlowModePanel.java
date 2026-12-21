@@ -1,5 +1,7 @@
 package ft.app.ui;
 
+import ft.app.ui.view.FlowModeView;
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -34,17 +36,20 @@ import javax.swing.ListSelectionModel;
  * 自定义流程模式管理面板。
  *
  * <p>职责：让用户自主新增流程模式、编辑模式节点，而不是只能用内置四种模板。
- * 与 {@link FlowPanels} 解耦：本类只依赖 {@link FlowPanels.Api} 回调，
- * 不直接访问数据库、不持有宿主的 Session 或窗口引用。</p>
+ * 与 {@link FlowPanels} 解耦：本类只依赖 {@link FlowPanels.Api} 端口（由 FlowPresenterBridge 实现，
+ * 转发给 FlowModePresenter），不直接访问数据库、不持有宿主的 Session 或窗口引用；
+ * 本类实现 {@link FlowModeView}，模式列表与节点由 FlowModePresenter 异步加载后经 EDT 回调渲染，
+ * 源码中不出现 op 字符串。</p>
  *
  * <p>时间语义：节点的 offset 表示「距任务启动的小时数」，首节点通常为 0。
  * 本面板所有输入框标签均使用「距启动小时」，避免出现「提前」这类倒推语义。</p>
  *
  * <p>典型调用链：
- * 用户点「流程模板 → 自定义模式」→ 本面板 build() → flow_modes 读列表
- * → 选中模式 → flow_mode_nodes 读节点 → 新增/编辑 → flow_mode_node_* 写库。</p>
+ * 用户点「流程模板 → 自定义模式」→ 本面板 build() → bridge.loadModes(this) → FlowModePresenter 读模式列表
+ * → EDT 回调 setModes → 选中模式 → bridge.loadModeNodes(this, modeId) → 读节点 → EDT 回调 setNodes
+ * → 新增/编辑 → bridge.modeNodeAdd/Update/Delete 写库。</p>
  */
-public final class FlowModePanel {
+public final class FlowModePanel implements FlowModeView {
 
     private final FlowPanels.Api api;
     private final DefaultListModel<String> modeItems = new DefaultListModel<String>();
@@ -116,18 +121,24 @@ public final class FlowModePanel {
         return root;
     }
 
-    /** 读取模式列表并填充左侧列表。 */
-    @SuppressWarnings("unchecked")
+    /**
+     * 读取模式列表并填充左侧列表：交 FlowModePresenter 异步加载（loadModes），
+     * 返回后在 EDT 回调 {@link #setModes(List)} 渲染，再选中首项加载节点。
+     */
     private void refreshModes() {
+        api.loadModes(this);
+    }
+
+    /**
+     * FlowModeView.setModes 实现：重建左侧模式列表（名称 [编码]），默认选中首项触发节点加载；
+     * 列表为空时清空右侧节点区。由 FlowModePresenter.load 在 EDT 回调。
+     */
+    @Override public void setModes(List<Map<String, Object>> modes) {
         try {
-            Map<String, Object> r = api.call("flow_modes", params());
-            Object raw = r.get("modes");
             modeItems.clear();
             modeIds.clear();
-            if (raw instanceof List) {
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> m = (Map<String, Object>) o;
+            if (modes != null) {
+                for (Map<String, Object> m : modes) {
                     modeIds.add(String.valueOf(m.get("id")));
                     modeItems.addElement(str(m.get("name")) + "  [" + str(m.get("code")) + "]");
                 }
@@ -151,22 +162,26 @@ public final class FlowModePanel {
         loadNodes();
     }
 
-    /** 读取当前选中模式的节点并渲染为可编辑行。 */
-    @SuppressWarnings("unchecked")
+    /**
+     * 读取当前选中模式的节点：交 FlowModePresenter 异步加载（loadModeNodes），
+     * 返回后在 EDT 回调 {@link #setNodes(List)} 渲染为可编辑行。
+     */
     private void loadNodes() {
         if (selected < 0) return;
+        api.loadModeNodes(this, modeIds.get(selected));
+    }
+
+    /**
+     * FlowModeView.setNodes 实现：清空右侧节点区并重建每行可编辑控件（名称 / 距启动小时 / 删除）。
+     * 由 FlowModePresenter.loadNodes 在 EDT 回调（列表已完成 nodes 键提取）。
+     */
+    @Override public void setNodes(List<Map<String, Object>> nodes) {
         try {
-            Map<String, String> p = params();
-            p.put("mode_id", modeIds.get(selected));
-            Map<String, Object> r = api.call("flow_mode_nodes", p);
-            Object raw = r.get("nodes");
             nodePanel.removeAll();
-            if (raw instanceof List) {
+            if (nodes != null) {
                 int i = 1;
-                for (Object o : (List<Object>) raw) {
-                    if (!(o instanceof Map)) continue;
-                    Map<String, Object> n = (Map<String, Object>) o;
-                    nodePanel.add(nodeRow(i++, (Map<String, Object>) n));
+                for (Map<String, Object> n : nodes) {
+                    nodePanel.add(nodeRow(i++, n));
                 }
             }
             nodePanel.revalidate();
@@ -194,7 +209,7 @@ public final class FlowModePanel {
                     p.put("id", nodeId);
                     p.put("name", name.getText().trim());
                     p.put("offset_hours", hours.getText().trim());
-                    api.call("flow_mode_node_update", p);
+                    api.modeNodeUpdate(p);
                     loadNodes();
                 } catch (Exception ex) { showError(ex); }
             }
@@ -207,7 +222,7 @@ public final class FlowModePanel {
                 try {
                     Map<String, String> p = params();
                     p.put("id", nodeId);
-                    api.call("flow_mode_node_delete", p);
+                    api.modeNodeDelete(p);
                     loadNodes();
                 } catch (Exception ex) { showError(ex); }
             }
@@ -245,7 +260,7 @@ public final class FlowModePanel {
             p.put("scope", "global");
             p.put("status", "draft");
             p.put("description", desc.getText().trim());
-            api.call("flow_mode_create", p);
+            api.modeCreate(p);
             refreshModes();
         } catch (Exception e) { showError(e); }
     }
@@ -261,7 +276,7 @@ public final class FlowModePanel {
         try {
             Map<String, String> p = params();
             p.put("id", modeIds.get(selected));
-            api.call("flow_mode_delete", p);
+            api.modeDelete(p);
             selected = -1;
             refreshModes();
         } catch (Exception e) { showError(e); }
@@ -297,7 +312,7 @@ public final class FlowModePanel {
             p.put("offset_hours", hours.getText().trim());
             p.put("duration_minutes", duration.getText().trim());
             p.put("reminder", "1");
-            api.call("flow_mode_node_add", p);
+            api.modeNodeAdd(p);
             loadNodes();
         } catch (Exception e) { showError(e); }
     }
@@ -318,7 +333,12 @@ public final class FlowModePanel {
     private static String str(Object o) { return o == null ? "" : String.valueOf(o); }
 
     private void showError(Exception e) {
-        JOptionPane.showMessageDialog(null, "操作失败：" + e.getMessage(), "错误", JOptionPane.ERROR_MESSAGE);
+        showError(e == null ? null : e.getMessage());
+    }
+
+    /** FlowModeView.showError 实现：沿用原「操作失败：… / 错误」弹窗文案。 */
+    @Override public void showError(String message) {
+        JOptionPane.showMessageDialog(null, "操作失败：" + message, "错误", JOptionPane.ERROR_MESSAGE);
     }
 
     /** 主题跟随：本面板建好后由宿主递归着色，这里只处理自建组件的个性色。 */

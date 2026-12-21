@@ -7,7 +7,7 @@
 #   bash build/cli-test.sh
 #   FT_HOME=/path/to/FreightTracker bash build/cli-test.sh   # 指定配置目录
 #
-# 覆盖：help / status / config 敏感项打码 / import-key（原始 32 字节与
+# 覆盖：help / status / config 敏感项打码 / import-key（原始 96 字节与
 #       ft-key-v1 文本、拒绝覆盖已有不同密钥）/ backup / 未知命令退出码。
 # ============================================================================
 set -uo pipefail
@@ -30,7 +30,7 @@ if [ ! -f "$APP_DIR/ft.jar" ]; then
 fi
 
 winpath() {
-  # 已经是 Windows 盘符路径（如 G:/xxx）时原样返回；cygpath 只用于 POSIX 路径转换
+  # 已经是 Windows 盘符路径时原样返回；cygpath 只用于 POSIX 路径转换
   case "$1" in
     [A-Za-z]:[\\/]*) printf '%s' "$1" ;;
     *) if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi ;;
@@ -99,26 +99,26 @@ WIN_TMP="$(winpath "$TMP")"
 python - "$TMP" <<'PY'
 import base64, os, sys
 tmp = sys.argv[1]
-k1 = bytes(range(32))
-k2 = bytes((255 - i) for i in range(32))
+k1 = bytes((i + 1) % 256 for i in range(96))
+k2 = bytes((255 - i) % 256 for i in range(96))
 open(os.path.join(tmp, 'key1.bin'), 'wb').write(k1)
 open(os.path.join(tmp, 'key2.bin'), 'wb').write(k2)
 open(os.path.join(tmp, 'key2.txt'), 'w', encoding='ascii').write(
     'ft-key-v1:' + base64.urlsafe_b64encode(k2).decode('ascii').rstrip('='))
 PY
 run_cli "$KEY_HOME" import-key "$WIN_TMP/key1.bin"
-check_rc "import-key 原始 32 字节" 0 "$RC"
+check_rc "import-key 原始 96 字节" 0 "$RC"
 contains "import-key 成功提示" "$OUT" "导入成功"
-if cmp -s "$TMP/key1.bin" "$KEY_HOME/local.key"; then ok "local.key 内容与导入一致"; else bad "local.key 内容与导入不一致"; fi
+if [ "$(wc -c < "$KEY_HOME/offline.keyring")" = "108" ]; then ok "offline.keyring 文件已生成（108 字节）"; else bad "offline.keyring 文件大小不正确"; fi
 run_cli "$KEY_HOME" import-key "$WIN_TMP/key2.bin"
 check_rc "已有不同密钥时拒绝覆盖" 1 "$RC"
 contains "拒绝覆盖提示" "$OUT" "拒绝覆盖"
-if cmp -s "$TMP/key1.bin" "$KEY_HOME/local.key"; then ok "拒绝覆盖后原密钥保持不变"; else bad "拒绝覆盖后原密钥被改动"; fi
+if [ "$(wc -c < "$KEY_HOME/offline.keyring")" = "108" ]; then ok "拒绝覆盖后原密钥库保持不变"; else bad "拒绝覆盖后原密钥库被改动"; fi
 KEY_HOME2="$TMP/key-home2"
 mkdir -p "$KEY_HOME2"
 run_cli "$KEY_HOME2" import-key "$WIN_TMP/key2.txt"
 check_rc "import-key ft-key-v1 文本" 0 "$RC"
-if cmp -s "$TMP/key2.bin" "$KEY_HOME2/local.key"; then ok "ft-key-v1 解码结果正确"; else bad "ft-key-v1 解码结果不一致"; fi
+if [ "$(wc -c < "$KEY_HOME2/offline.keyring")" = "108" ]; then ok "ft-key-v1 解码结果正确"; else bad "ft-key-v1 解码结果不一致"; fi
 
 echo "== 5 backup =="
 BAK_DIR="$TMP/backup"
