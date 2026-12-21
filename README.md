@@ -29,17 +29,17 @@ Java 25 · Servlet · JSP · JDBC · Filter · Listener · Session · SQL Server
 ## 架构（V1.3.0：MVC + MVP 分层）
 
 - **Web 端 MVC**：`Servlet = Controller`（只取参 → 调 Service → 选 View）→ `JSP = View`（只渲染 request 模型）→ `ft.service.app` 应用服务 + `ft.store.*` 数据访问 = Model。
-- **桌面端 MVP**：`Swing 面板 = View`（只建组件、转发事件、渲染 DTO）→ `ft.app.presenter.*` Presenter（事件编排、装配 DTO、EDT 回调）→ `ft.app.model.ApiClient` + 后端 = Model；`ft.app.ui.view.*` 为 7 个 View 接口。
+- **桌面端 MVP**：`Swing 面板 = View`（只建组件、转发事件、渲染 DTO）→ `ft.app.presenter.*` Presenter（事件编排、装配 DTO、EDT 回调）→ `ft.app.model.ApiClient` + 后端 = Model；`ft.app.ui.view.*` 为 8 个 View 接口（7 个面板接口 + `FlowReminderCountsView`）。
 - **依赖方向单一向下**：`View → Presenter/Controller → Service → Store → Db`。Service 不 import Servlet API，Presenter 不 import javax.swing（仅允许 `SwingUtilities` 做 EDT 回调），View 不解析 JSON、不直连 Store（仅可引用纯常量类 `FlowValues`）。
 
 | 层 | 包 | 主要类 |
 | --- | --- | --- |
-| Web Controller | `ft.web.servlet` | 8 个 Servlet（含 `/api/desktop` 桌面 JSON API） |
+| Web Controller | `ft.web.servlet` | 9 个 Servlet（8 个页面 Servlet + `/api/desktop` 桌面 JSON API） |
 | Web View | `app/webapp/WEB-INF/views` | 11 个 JSP |
 | Web Model（应用服务） | `ft.service.app` | `DashboardService`、`CustomerService`、`ContactService`、`FlowService`、`SystemService` |
 | Desktop Model | `ft.app.model` | `ApiClient`、`ApiClientImpl`、`ApiException` |
 | Desktop Presenter | `ft.app.presenter` | `AppPresenter`、`DashboardPresenter`、`CustomerPresenter`、`ContactPresenter`、`FlowBoardPresenter`、`FlowTemplatePresenter`、`FlowReminderPresenter`、`FlowModePresenter`、`FlowPresenterBridge`、`UiDispatcher` |
-| Desktop View 接口 | `ft.app.ui.view` | `DashboardView`、`CustomerView`、`ContactView`、`FlowBoardView`、`FlowTemplateView`、`FlowReminderView`、`FlowModeView` |
+| Desktop View 接口 | `ft.app.ui.view` | `DashboardView`、`CustomerView`、`ContactView`、`FlowBoardView`、`FlowTemplateView`、`FlowReminderView`、`FlowReminderCountsView`、`FlowModeView` |
 
 ## 运行要求
 
@@ -127,7 +127,7 @@ freight-tracker/
 ├─ app/
 │  ├─ src/ft/…        Java 源码（app 启动与 UI / web / service / store / db / crypto / util）
 │  │   ├─ app/ui/     Swing 桌面界面（DesktopApp、FlowPanels、FlowModePanel …）
-│  │   │  └─ view/    MVP View 接口（7 个）
+│  │   │  └─ view/    MVP View 接口（8 个）
 │  │   ├─ app/model/  MVP Model：ApiClient（HTTP 客户端）与异常
 │  │   ├─ app/presenter/ MVP Presenter（8 个 + 事件桥 + EDT 分发器）
 │  │   ├─ web/        Servlet、Filter、Listener、JSP 支撑
